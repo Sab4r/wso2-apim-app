@@ -1,0 +1,6 @@
+# gitleaks — faux positifs examinés le 2026-11-29 (commit 618e62840, upstream).
+# - admin/source/dev/keys.json : fichier de dev WSO2 supprimé depuis, client OAuth local de démo (aucun service réel).
+# - devportal dist/*.bundle.js : noms d'avatars et identifiants de scopes dans des bundles minifiés, pas des secrets.
+618e62840b0b70d0c42cb7751b7bb8421c3fe3aa:ui-customization/admin/source/dev/keys.json:generic-api-key:1
+618e62840b0b70d0c42cb7751b7bb8421c3fe3aa:ui-customization/devportal/site/public/dist/5377.3c5825d40f9f69c9e771.bundle.js:generic-api-key:2
+618e62840b0b70d0c42cb7751b7bb8421c3fe3aa:ui-customization/devportal/site/public/dist/9237.4b08ac71db5c43d1e617.bundle.js:generic-api-key:2

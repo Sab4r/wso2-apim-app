@@ -1,6 +1,6 @@
 # WSO2 APIM + MySQL (CDC E05 / E08) — local run and Jenkins "Integration Tests" stage.
 #   cp .env.example .env   (fill in the passwords, never commit .env)
-#   IMAGE_TAG=<tag> docker compose up -d --build mysql apim     # stack only
+#   IMAGE_TAG=<tag> scripts/compose-up.sh                      # stack only (MySQL + APIM with conf/deployment.toml)
 #   IMAGE_TAG=<tag> docker compose --profile it run --name it-runner tests   # + scenarios (reports in /reports)
 # Everything is built through the Docker API (no bind mount): it works the same from Jenkins
 # (docker-outside-of-docker via docker-socket-proxy) and from a workstation.
@@ -24,12 +24,11 @@ services:
       start_period: 30s
 
   apim:
-    build:
-      context: .
-      dockerfile: it/apim.Dockerfile
-      args:
-        IMAGE: ${IMAGE_NAME:-sab4r/wso2am-custom}:${IMAGE_TAG:?set IMAGE_TAG to the image under test}
-    image: apim-it/wso2am:${IMAGE_TAG}
+    # The image under test, unchanged. conf/deployment.toml (MySQL) is copied into the created container
+    # before start (docker compose create + docker cp): works through the Docker API, also from Jenkins
+    # where buildx cannot see local images.
+    image: ${IMAGE_NAME:-sab4r/wso2am-custom}:${IMAGE_TAG:?set IMAGE_TAG to the image under test}
+    pull_policy: never
     depends_on:
       mysql: {condition: service_healthy}
     environment:

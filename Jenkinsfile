@@ -232,7 +232,6 @@ pipeline {
                                 sh """
                                 docker build \\
                                   --load \\
-                                  --no-cache \\
                                   --label git-sha=${env.GIT_SHA} \\
                                   --label branch=${env.BRANCH_NAME} \\
                                   --label version=${env.RAW_VERSION} \\
@@ -265,7 +264,7 @@ pipeline {
                                   export MYSQL_ROOT_PASSWORD="$(openssl rand -hex 16)"
                                   export MYSQL_APIM_PASSWORD="$(openssl rand -hex 16)"
                                   export APIM_HTTPS_PORT=0 APIM_GW_PORT=0
-                                  docker compose up -d --build mysql apim
+                                  sh scripts/compose-up.sh
                                   docker compose --profile it build tests
                                   rc=0
                                   docker compose --profile it run --name "${COMPOSE_PROJECT_NAME}-runner" tests || rc=$?

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="unit (jest)" tests="14" failures="0" errors="0" time="4.414">
+  <testsuite name="Publisher Footer (override)" errors="0" failures="0" skipped="0" timestamp="2026-11-29T13:10:21" time="1.641" tests="5">
+    <testcase classname="Publisher Footer (override)" name="shows the custom product version and branding by default" time="0.137" file="tests/publisher/Footer.test.jsx">
+    </testcase>
+    <testcase classname="Publisher Footer (override)" name="applies the footer colours of the theme" time="0.097" file="tests/publisher/Footer.test.jsx">
+    </testcase>
+    <testcase classname="Publisher Footer (override)" name="a theme footer text replaces the default message" time="0.012" file="tests/publisher/Footer.test.jsx">
+    </testcase>
+    <testcase classname="Publisher Footer (override)" name="FeedbackForm is hidden when feedback is disabled" time="0.017" file="tests/publisher/Footer.test.jsx">
+    </testcase>
+    <testcase classname="Publisher Footer (override)" name="FeedbackForm is rendered when feedback is enabled in the configuration" time="0.014" file="tests/publisher/Footer.test.jsx">
+    </testcase>
+  </testsuite>
+  <testsuite name="Publisher Base layout (override)" errors="0" failures="0" skipped="0" timestamp="2026-11-29T13:10:21" time="1.629" tests="3">
+    <testcase classname="Publisher Base layout (override)" name="page title comes from the default theme when no user theme exists" time="0.15" file="tests/publisher/Base.test.jsx">
+    </testcase>
+    <testcase classname="Publisher Base layout (override)" name="page title comes from the user custom theme when it defines one" time="0.033" file="tests/publisher/Base.test.jsx">
+    </testcase>
+    <testcase classname="Publisher Base layout (override)" name="renders header (with the user), children and the custom footer" time="0.026" file="tests/publisher/Base.test.jsx">
+    </testcase>
+  </testsuite>
+  <testsuite name="DevPortal Base layout (override)" errors="0" failures="0" skipped="0" timestamp="2026-11-29T13:10:21" time="2.947" tests="6">
+    <testcase classname="DevPortal Base layout (override)" name="shows the branded footer when no footer HTML is configured" time="0.255" file="tests/devportal/Base.test.jsx">
+    </testcase>
+    <testcase classname="DevPortal Base layout (override)" name="footer HTML from the theme goes through HTMLRender (sanitised path)" time="0.031" file="tests/devportal/Base.test.jsx">
+    </testcase>
+    <testcase classname="DevPortal Base layout (override)" name="no footer at all when the theme disables it" time="0.025" file="tests/devportal/Base.test.jsx">
+    </testcase>
+    <testcase classname="DevPortal Base layout (override)" name="logged-in user: menu shows the name without @carbon.super, Change Password and Logout" time="0.336" file="tests/devportal/Base.test.jsx">
+    </testcase>
+    <testcase classname="DevPortal Base layout (override)" name="error case: null user does not crash and offers Sign-in" time="0.06" file="tests/devportal/Base.test.jsx">
+    </testcase>
+    <testcase classname="DevPortal Base layout (override)" name="error case: missing settings do not crash when the user menu opens" time="0.164" file="tests/devportal/Base.test.jsx">
+    </testcase>
+  </testsuite>
+</testsuites>

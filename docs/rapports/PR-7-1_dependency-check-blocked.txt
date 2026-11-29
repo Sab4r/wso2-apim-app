@@ -1,0 +1,13 @@
+[2026-11-29T11:49:21.465Z] One or more dependencies were identified with vulnerabilities that have a CVSS score greater than or equal to '7.0': 
+[2026-11-29T11:49:21.465Z] 
+[2026-11-29T11:49:21.465Z] uuid:8.3.2 (pkg:npm/uuid@8.3.2): GHSA-w5hq-g745-h8pq(7.5)
+[2026-11-29T11:49:21.465Z] 
+[2026-11-29T11:49:21.465Z] See the dependency-check report for more details.
+[2026-11-29T11:49:21.465Z] 
+[2026-11-29T11:49:21.465Z] 
+[2026-11-29T11:49:21.502Z] [Pipeline] }
+[2026-11-29T11:49:21.567Z] [Pipeline] // withCredentials
+[2026-11-29T11:49:21.630Z] [Pipeline] publishChecks
+[2026-11-29T11:49:22.527Z] [GitHub Checks] GitHub check (name: dependency-check, status: completed) has been published.
+[2026-11-29T11:49:22.541Z] [Pipeline] }
+[2026-11-29T11:49:22.604Z] [Pipeline] // script

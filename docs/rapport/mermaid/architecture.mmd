@@ -1,0 +1,22 @@
+flowchart TB
+  dev["Développeur<br/>(feature/*, PR)"] -->|push / PR| gh["GitHub Sab4r/*<br/>rulesets main+develop"]
+  gh -->|webhook| smee["smee.io<br/>(relais)"]
+  smee --> jk["Jenkins as Code<br/>(JCasC, job-dsl)"]
+  subgraph CI["Pipeline Jenkins (wso2-apim-app)"]
+    jk --> ut["Tests unitaires<br/>Jest"]
+    ut --> sec["gitleaks"] --> sq["SonarQube<br/>+ Quality Gate"] --> dc["Dependency-Check<br/>CVSS ≥ 7"]
+    dc --> img["Build image<br/>+ Trivy"] --> it["Intégration<br/>WSO2 + MySQL"] --> sm["Smoke test"]
+  end
+  sm --> nx["Nexus<br/>zip Maven"]
+  sm --> dh["Docker Hub<br/>sab4r/wso2am-custom"]
+  sm -->|commit du tag| helm["Git wso2-apim-helm<br/>(source de vérité)"]
+  helm -->|sync auto| argo["Argo CD"]
+  subgraph K8S["Minikube (profil apim)"]
+    argo --> wso2["WSO2 APIM 4.7.0"]
+    argo --> mysql[("MySQL 8<br/>StatefulSet + PVC")]
+    gw["Envoy Gateway<br/>TLS *.wso2.com"] --> wso2
+    prom["Prometheus<br/>+ blackbox"] -.sonde.-> wso2
+    prom --> graf["Grafana<br/>+ alertes"]
+  end
+  dh -.pull.-> wso2
+  jk -->|smoke post-déploiement<br/>ou rollback git revert| helm

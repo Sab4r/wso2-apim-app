@@ -1,0 +1,4 @@
+[2026-11-29T12:09:41.756Z] Total: 3 (CRITICAL: 3)
+[2026-11-29T12:09:41.756Z] │ io.netty:netty-handler (io.netty.handler_4.2.12.Final.jar) │ CVE-2026-75595 │ CRITICAL │ fixed  │ 4.2.12.Final      │ 4.2.17.Final, 4.1.137.Final │ io.netty/netty-handler: Netty: SNI Routing Bypass via        │
+[2026-11-29T12:09:41.756Z] │ org.apache.cxf:cxf-core (cxf-core-3.6.10.jar)              │ CVE-2026-49875 │          │        │ 3.6.10            │ 4.2.2, 4.1.7, 3.6.12        │ cxf: org.apache.cxf/cxf-core: Apache CXF: Information        │
+[2026-11-29T12:09:41.756Z] │ org.bouncycastle:bcprov-jdk18on                            │ CVE-2026-8763  │          │        │ 1.84              │ 1.85                        │ org.bouncycastle/bcprov-jdk15on:                             │

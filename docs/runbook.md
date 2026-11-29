@@ -141,12 +141,58 @@ _À compléter (phases 3–5)_ : Argo CD OutOfSync, pod en CrashLoopBackOff / Cr
 | Webhook GitHub sans effet | relais smee arrêté | `docker logs apim-tools-smee-1` ; livraisons : `gh api repos/Sab4r/<repo>/hooks/<id>/deliveries` |
 
 ## 7. Sauvegarde / restauration MySQL
-_À compléter (phase 3)_ : `kubectl exec … mysqldump`.
+MySQL tourne dans le StatefulSet `apim-mysql` (PVC `data-apim-mysql-0`, 2 Gi). Les mots de passe restent dans
+l'environnement du pod (Secret `apim-secret`) : ils n'apparaissent jamais sur la ligne de commande.
+
+Sauvegarde (fichier local horodaté) :
+```bash
+TS=$(date +%Y%m%d-%H%M)
+kubectl -n apim exec apim-mysql-0 -c mysql -- sh -c \
+  'mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction --routines --databases apim_db shared_db' \
+  > backup-apim-$TS.sql
+ls -lh backup-apim-$TS.sql
+```
+
+Restauration (WSO2 arrêté pour éviter les écritures concurrentes) :
+```bash
+kubectl -n argocd patch applications.argoproj.io wso2 --type merge -p '{"spec":{"syncPolicy":{"automated":null}}}'
+kubectl -n apim scale deploy -l deployment --replicas=0
+kubectl -n apim exec -i apim-mysql-0 -c mysql -- sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < backup-apim-<TS>.sql
+kubectl apply -f deployment-docs/manifests/argocd-application.yaml   # réactive l'autosync -> WSO2 revient à 1 réplica
+```
+Vérification : `scripts/smoke-k8s.sh` (santé + appel métier). Persistance démontrée : capture 15a.
 
 ## 8. Rollback
-_À compléter (phase 3)_ : `scripts/rollback.sh` (revert du commit de tag dans `wso2-apim-helm`) et `argocd app rollback`.
+**Automatique (pipeline)** : si `Post-deploy Smoke Tests` échoue, le `post { failure }` lance `scripts/rollback.sh` :
+clone de `wso2-apim-helm@main`, `git revert` du dernier commit « ci: update image tag », message
+`ci: rollback … [skip ci]`, push par la GitHub App (bypass du ruleset). Argo CD resynchronise l'image précédente.
+Pas de boucle : le revert vit dans le dépôt Helm, qui ne déclenche que le pipeline du chart (lint/tests), jamais le
+pipeline applicatif ni un nouveau rollback.
+
+**Manuel (Git, recommandé)** :
+```bash
+git clone https://github.com/Sab4r/wso2-apim-helm.git && cd wso2-apim-helm
+git log --oneline -5 -- wso2-chart/values.yaml          # repérer le commit de tag fautif
+git revert --no-edit <sha> && git push origin main      # (PR si l'on n'est pas la GitHub App)
+```
+**Manuel (Argo CD)** : `argocd app history wso2` puis `argocd app rollback wso2 <id>` — exige de suspendre
+l'autosync (sinon Argo CD revient à `main`) ; à réserver à l'urgence, le Git reste la source de vérité.
+
+Démonstration : tag `bad0000` → `rollback.sh` → historique Argo CD #5 → #6 (captures 17a, 17b).
 
 ## 9. Limites connues
+- **`docker pause` et ports publiés (Docker Desktop)** : le verrou heavy met SonarQube et Nexus en pause pendant les
+  builds ; après `unpause`, Docker Desktop peut perdre les redirections de port de l'hôte (`localhost:9002`, `:8082`
+  ne répondent plus). Jenkins n'est pas affecté (réseau Docker interne `jenkins`). Correctif :
+  `docker restart apim-tools-sonarqube-1 apim-tools-nexus-1` avant d'ouvrir les interfaces.
+- **SonarQube Community Build** : pas d'analyse par branche/PR (un seul projet, la dernière analyse fait foi) ; pas de
+  détection d'injections (édition commerciale).
+- **CVE amont WSO2** : 3 CRITICAL dans les JAR de la distribution 4.7.0, exceptées jusqu'au 2027-02-28
+  (`security/EXCEPTIONS.md`) ; à lever avec une mise à jour WSO2.
+- **Ressources** : Minikube 8 Go / 4 CPU (WSO2 3 Gi + MySQL 1 Gi + Prometheus 1 Gi + Argo CD) ; VM Docker 22 Go ;
+  un seul gros process à la fois (incident develop #3).
+- **Gitflow** : `Jenkinsfile.production` s'arrête sur le conflit `VERSION` lors du retour de la release dans develop
+  (develop a déjà la version suivante) : résolu par PR (`chore/merge-release-0.6.0`).
 - Mode HA (`highAvailability: true`) : le template `instance-2` (ligne `[super_admin]` corrompue) est corrigé et
   couvert par helm-unittest ; le mode reste non testé en cluster (ressources Minikube insuffisantes pour 2 instances).
 - CVE amont de l'image de base `wso2/wso2am:4.7.0` (politique : phase 2, `security/POLICY.md`).

@@ -5,6 +5,8 @@ Mis à jour au fil de l'eau. Les valeurs secrètes restent **uniquement** dans `
 
 ## Ouvert
 
+**Avant la soutenance** : relire `docs/rapport/rapport.pdf` (compléter encadrant, date, membres de l'équipe en page de garde et dans `fiche-repartition`), signer la fiche, répéter avec `docs/soutenance/demo-script.md`.
+
 | # | Priorité | Action | Pourquoi | Comment |
 |---|---|---|---|---|
 | 0 | Haute | **Relancer `minikube tunnel -p apim`** dans un terminal administrateur (à refaire après chaque redémarrage de Docker/Minikube) | Sans tunnel, `am.wso2.com` / `argocd.wso2.com` ne répondent pas (Gateway sur 127.0.0.1). | Terminal admin : `minikube tunnel -p apim`, laisser ouvert. |

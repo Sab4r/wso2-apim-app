@@ -229,24 +229,33 @@ pipeline {
             }
         }
 
-        stage('SonarQube') {
-            steps {
-                script {
-                    runCheckedStep('sonarqube', 'SonarQube analysis') {
-                        withSonarQubeEnv('sonarqube') {
-                            sh "sonar-scanner -Dsonar.projectVersion=${env.CUSTOM_VERSION} -Dsonar.scm.revision=${env.GIT_COMMIT}"
+        // SonarQube Community keeps one analysis history per project: concurrent analyses (develop + main)
+        // are rejected ("date older than last analysis", main #2). Analysis + Quality Gate run under lock "sonar".
+        stage('Quality (SonarQube)') {
+            options { lock(resource: 'sonar') }
+            stages {
+                stage('SonarQube') {
+                    steps {
+                        script {
+                            runCheckedStep('sonarqube', 'SonarQube analysis') {
+                                // Holding the "sonar" lock means no heavy block runs: make sure SonarQube is not left paused
+                            sh 'docker unpause apim-tools-sonarqube-1 apim-tools-sonar-db-1 >/dev/null 2>&1 || true'
+                            withSonarQubeEnv('sonarqube') {
+                                    sh "sonar-scanner -Dsonar.projectVersion=${env.CUSTOM_VERSION} -Dsonar.scm.revision=${env.GIT_COMMIT}"
+                                }
+                            }
                         }
                     }
                 }
-            }
-        }
 
-        stage('Quality Gate') {
-            steps {
-                script {
-                    runCheckedStep('quality-gate', 'SonarQube Quality Gate') {
-                        timeout(time: 5, unit: 'MINUTES') {
-                            waitForQualityGate abortPipeline: true
+                stage('Quality Gate') {
+                    steps {
+                        script {
+                            runCheckedStep('quality-gate', 'SonarQube Quality Gate') {
+                                timeout(time: 5, unit: 'MINUTES') {
+                                    waitForQualityGate abortPipeline: true
+                                }
+                            }
                         }
                     }
                 }
@@ -278,7 +287,8 @@ pipeline {
         // One heavy process at a time on the shared Docker host (image build + integration stack):
         // global lock "heavy" (Lockable Resources) + SonarQube/Nexus paused, always resumed afterwards.
         stage('Image + integration (heavy)') {
-            options { lock(resource: 'heavy') }
+            // Also holds "sonar": SonarQube is paused here, so no analysis of another job may run meanwhile (PR-8 #1 timed out)
+            options { lock(resource: 'heavy', extra: [[resource: 'sonar']]) }
             stages {
                 stage('Pause tools') {
                     steps { sh 'docker pause apim-tools-sonarqube-1 apim-tools-sonar-db-1 apim-tools-nexus-1 >/dev/null 2>&1 || true' }
@@ -337,9 +347,11 @@ pipeline {
                                 sh '''
                                   set -e
                                   mkdir -p reports
+                                  set +x   # never trace the throw-away passwords into the build log
                                   export WSO2_ADMIN_PASSWORD="$(openssl rand -hex 16)"
                                   export MYSQL_ROOT_PASSWORD="$(openssl rand -hex 16)"
                                   export MYSQL_APIM_PASSWORD="$(openssl rand -hex 16)"
+                                  set -x
                                   export APIM_HTTPS_PORT=0 APIM_GW_PORT=0
                                   sh scripts/compose-up.sh
                                   docker compose --profile it build tests

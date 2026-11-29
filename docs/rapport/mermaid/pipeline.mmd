@@ -1,0 +1,13 @@
+flowchart TB
+  a["Init<br/>version + garde-fous"] --> b["Unit Tests<br/>Jest (14) + JUnit + lcov"] --> c["Secrets Scan<br/>gitleaks"]
+  c --> d["SonarQube + Quality Gate<br/>(verrou sonar)"] --> e["Dependency-Check<br/>failOnCVSS 7"]
+  e --> h
+  subgraph H["Verrou heavy — Sonar/Nexus en pause"]
+    h["Build image<br/>(buildx --load)"] --> i["Inspect"] --> t["Trivy<br/>CRITICAL corrigeable = bloquant"] --> j["Integration Tests<br/>compose WSO2 + MySQL, pytest (4)"] --> k["Smoke Test image"]
+  end
+  k --> n["Package & Publish Nexus<br/>snapshot develop / release main"] --> p["Push Docker Hub"] --> u["Update Helm<br/>commit du tag (GitOps)"] --> w["Wait Argo CD Sync"] --> s["Post-deploy Smoke Tests<br/>santé + appel métier"]
+  s -. échec .-> r["rollback.sh<br/>git revert [skip ci]"]
+  classDef pr fill:#e8f1fb,stroke:#2b6cb0;
+  classDef main fill:#eaf7ee,stroke:#2f855a;
+  class a,b,c,d,e,h,i,t,j,k pr;
+  class n,p,u,w,s main;

@@ -238,7 +238,9 @@ pipeline {
                     steps {
                         script {
                             runCheckedStep('sonarqube', 'SonarQube analysis') {
-                                withSonarQubeEnv('sonarqube') {
+                                // Holding the "sonar" lock means no heavy block runs: make sure SonarQube is not left paused
+                            sh 'docker unpause apim-tools-sonarqube-1 apim-tools-sonar-db-1 >/dev/null 2>&1 || true'
+                            withSonarQubeEnv('sonarqube') {
                                     sh "sonar-scanner -Dsonar.projectVersion=${env.CUSTOM_VERSION} -Dsonar.scm.revision=${env.GIT_COMMIT}"
                                 }
                             }

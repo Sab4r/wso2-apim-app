@@ -216,6 +216,65 @@ pipeline {
             }
         }
 
+        stage('Secrets Scan') {
+            steps {
+                script {
+                    runCheckedStep('secrets-scan', 'gitleaks (full history)') {
+                        sh '''
+                          mkdir -p reports
+                          gitleaks detect --no-banner --redact --report-format json --report-path reports/gitleaks.json
+                        '''
+                    }
+                }
+            }
+        }
+
+        stage('SonarQube') {
+            steps {
+                script {
+                    runCheckedStep('sonarqube', 'SonarQube analysis') {
+                        withSonarQubeEnv('sonarqube') {
+                            sh "sonar-scanner -Dsonar.projectVersion=${env.CUSTOM_VERSION} -Dsonar.scm.revision=${env.GIT_COMMIT}"
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('Quality Gate') {
+            steps {
+                script {
+                    runCheckedStep('quality-gate', 'SonarQube Quality Gate') {
+                        timeout(time: 5, unit: 'MINUTES') {
+                            waitForQualityGate abortPipeline: true
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('Dependency-Check') {
+            steps {
+                script {
+                    runCheckedStep('dependency-check', 'OWASP Dependency-Check (CVSS >= 7 blocks)') {
+                        withCredentials([string(credentialsId: 'nvd-api-key', variable: 'NVD_KEY')]) {
+                            sh '''
+                              mkdir -p reports/dependency-check
+                              KEY_OPT=""
+                              [ -n "$NVD_KEY" ] && [ "$NVD_KEY" != "none" ] && KEY_OPT="--nvdApiKey $NVD_KEY"
+                              dependency-check --project wso2-apim-app \
+                                --scan ui-customization/package-lock.json --scan packaging/pom.xml \
+                                --data /var/cache/dependency-check --nvdValidForHours 24 $KEY_OPT \
+                                --disableOssIndex --suppression security/dependency-check-suppressions.xml \
+                                --format HTML --format XML --format JSON --out reports/dependency-check \
+                                --failOnCVSS 7
+                            '''
+                        }
+                    }
+                }
+            }
+        }
+
         // One heavy process at a time on the shared Docker host (image build + integration stack):
         // global lock "heavy" (Lockable Resources) + SonarQube/Nexus paused, always resumed afterwards.
         stage('Image + integration (heavy)') {
@@ -247,6 +306,24 @@ pipeline {
                         script {
                             runCheckedStep('inspect', 'Inspect Docker image') {
                                 sh "docker image inspect ${env.IMAGE_NAME}:${env.IMAGE_TAG}"
+                            }
+                        }
+                    }
+                }
+
+                stage('Trivy Scan') {
+                    steps {
+                        script {
+                            runCheckedStep('trivy', 'Trivy image scan (fixable CRITICAL blocks)') {
+                                sh """
+                                  mkdir -p reports/trivy
+                                  trivy image --quiet --scanners vuln --severity HIGH,CRITICAL --format json \
+                                    --output reports/trivy/trivy-image.json ${env.IMAGE_NAME}:${env.IMAGE_TAG} || true
+                                  trivy image --quiet --scanners vuln --severity HIGH,CRITICAL --format table \
+                                    --output reports/trivy/trivy-image.txt ${env.IMAGE_NAME}:${env.IMAGE_TAG} || true
+                                  trivy image --quiet --scanners vuln --severity CRITICAL --ignore-unfixed \
+                                    --ignorefile security/.trivyignore --exit-code 1 ${env.IMAGE_NAME}:${env.IMAGE_TAG}
+                                """
                             }
                         }
                     }
@@ -312,6 +389,36 @@ pipeline {
             }
             post {
                 always { sh 'docker unpause apim-tools-sonarqube-1 apim-tools-sonar-db-1 apim-tools-nexus-1 >/dev/null 2>&1 || true' }
+            }
+        }
+
+        stage('Package & Publish Nexus') {
+            when {
+                allOf {
+                    not { changeRequest() }
+                    anyOf { branch branchDevelop; branch branchMain }
+                }
+            }
+            steps {
+                script {
+                    runCheckedStep('nexus', 'Maven artefact apim-customization -> Nexus') {
+                        // UI dist taken from the image just built and tested (no second webpack build)
+                        String rev = env.BRANCH_NAME == branchMain ? env.CUSTOM_VERSION : "${env.CUSTOM_VERSION}-SNAPSHOT"
+                        sh """
+                          set -e
+                          rm -rf packaging/target/ui-dist && mkdir -p packaging/target/ui-dist/devportal packaging/target/ui-dist/publisher
+                          cid=\$(docker create ${env.IMAGE_NAME}:${env.IMAGE_TAG})
+                          W=/home/wso2carbon/wso2am-4.7.0/repository/deployment/server/webapps
+                          docker cp \$cid:\$W/devportal/site/public/dist packaging/target/ui-dist/devportal/dist
+                          docker cp \$cid:\$W/publisher/site/public/dist packaging/target/ui-dist/publisher/dist
+                          docker rm \$cid >/dev/null
+                        """
+                        configFileProvider([configFile(fileId: 'nexus-maven-settings', variable: 'MVN_SETTINGS')]) {
+                            sh "mvn -B -q -s \"\$MVN_SETTINGS\" -f packaging/pom.xml deploy -Drevision=${rev}"
+                        }
+                        echo "Published tn.esprim.apimgitops:apim-customization:${rev}"
+                    }
+                }
             }
         }
 
@@ -389,6 +496,72 @@ pipeline {
                 }
             }
         }
+        stage('Wait Argo CD Sync') {
+            when {
+                allOf {
+                    not { changeRequest() }
+                    anyOf { branch branchDevelop; branch branchMain }
+                }
+            }
+            steps {
+                script {
+                    runCheckedStep('argocd-sync', 'Argo CD sync + health') {
+                        withCredentials([string(credentialsId: 'argocd-token', variable: 'ARGOCD_AUTH_TOKEN')]) {
+                            sh '''
+                              set -e
+                              A="--server 192.168.58.2:30080 --plaintext --grpc-web"
+                              argocd app get wso2 $A --refresh >/dev/null
+                              # wait until Argo CD has rendered the new tag, then until Synced + Healthy
+                              for i in $(seq 1 60); do
+                                img=$(argocd app manifests wso2 $A --source live 2>/dev/null | grep -m1 'image: docker.io/sab4r/wso2am-custom' || true)
+                                case "$img" in *"$IMAGE_TAG"*) break;; esac
+                                sleep 10
+                              done
+                              argocd app wait wso2 $A --sync --health --timeout 900
+                            '''
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('Post-deploy Smoke Tests') {
+            when {
+                allOf {
+                    not { changeRequest() }
+                    anyOf { branch branchDevelop; branch branchMain }
+                }
+            }
+            steps {
+                script {
+                    runCheckedStep('smoke-k8s', 'Post-deploy smoke tests (health + business call)') {
+                        withCredentials([file(credentialsId: 'kubeconfig-minikube', variable: 'KUBECONFIG'),
+                                         string(credentialsId: 'wso2-admin', variable: 'WSO2_ADMIN_PASSWORD')]) {
+                            sh '''
+                              set -e
+                              SVC=$(kubectl -n apim get svc -o name | grep -m1 'am-service$' || kubectl -n apim get svc -o name | grep -m1 'wso2am')
+                              kubectl -n apim port-forward "$SVC" 19443:9443 >/tmp/pf-$BUILD_TAG.log 2>&1 &
+                              PF=$!
+                              trap 'kill $PF 2>/dev/null || true' EXIT
+                              sleep 5
+                              BASE_URL=https://localhost:19443 sh scripts/smoke-k8s.sh
+                            '''
+                        }
+                    }
+                }
+            }
+            post {
+                failure {
+                    script {
+                        // GitOps rollback: revert the image-tag commit, Argo CD redeploys the previous image
+                        withCredentials([gitUsernamePassword(credentialsId: env.GITHUB_CREDS)]) {
+                            sh "HELM_REPO_URL=https://github.com/${env.REPO_OWNER}/${env.HELM_REPO}.git sh scripts/rollback.sh"
+                        }
+                    }
+                }
+            }
+        }
+
     }
 
     post {
@@ -415,6 +588,12 @@ pipeline {
         always {
             junit allowEmptyResults: true, testResults: 'reports/junit-*.xml'
             archiveArtifacts allowEmptyArchive: true, artifacts: 'reports/**, coverage/lcov.info, coverage/cobertura-coverage.xml'
+            publishHTML(target: [allowMissing: true, alwaysLinkToLastBuild: true, keepAll: true,
+                                 reportDir: 'reports/dependency-check', reportFiles: 'dependency-check-report.html',
+                                 reportName: 'Dependency-Check'])
+            publishHTML(target: [allowMissing: true, alwaysLinkToLastBuild: true, keepAll: true,
+                                 reportDir: 'reports/trivy', reportFiles: 'trivy-image.txt',
+                                 reportName: 'Trivy image'])
             script {
                 if (env.GIT_SHA) {
                     sh "docker rm -f wso2-test-${env.GIT_SHA} 2>/dev/null || true"

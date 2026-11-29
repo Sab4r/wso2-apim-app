@@ -1,0 +1,24 @@
+Onglets à pré-ouvrir, dans l'ordre de la démo (connectés au préalable ; mots de passe dans C:\Users\ayami\.apim-secrets\secrets.env)
+
+1. Jenkins — job de la démo blocage (apparaît après le push de demo-blocage)
+   http://localhost:9000/job/wso2-apim-app/job/demo-blocage/
+2. Jenkins — dernier build vert de develop (Stage View)
+   http://localhost:9000/job/wso2-apim-app/job/develop/lastSuccessfulBuild/
+3. Jenkins — rapports JUnit de ce build (unitaires 14/14 ET intégration 4/4)
+   http://localhost:9000/job/wso2-apim-app/job/develop/lastSuccessfulBuild/testReport/
+4. SonarQube — tableau de bord (Quality Gate)
+   http://localhost:9002/dashboard?id=wso2-apim-app&codeScope=overall
+5. Nexus — release 0.6.0 (maven-releases)
+   http://localhost:8082/#browse/browse:maven-releases:tn%2Fesprim%2Fapimgitops%2Fapim-customization%2F0.6.0
+6. Docker Hub — tags de l'image (dépôt privé, connexion requise)
+   https://hub.docker.com/repository/docker/sab4r/wso2am-custom/tags
+7. Argo CD — application wso2
+   https://argocd.wso2.com/applications/argocd/wso2?view=tree
+8. DevPortal (footer de marque en bas de page)
+   https://am.wso2.com/devportal/apis
+9. Publisher
+   https://am.wso2.com/publisher
+10. Grafana — dashboard WSO2
+    https://grafana.wso2.com/d/wso2-apim
+11. Prometheus — alertes (nécessite : kubectl -n monitoring port-forward svc/kps-prometheus 19090:9090)
+    http://localhost:19090/alerts?search=WSO2

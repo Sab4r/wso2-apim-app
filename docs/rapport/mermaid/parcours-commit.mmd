@@ -1,0 +1,13 @@
+flowchart LR
+  A["git push<br/>(développeur)"] --> B["Webhook GitHub<br/>→ smee.io"]
+  B --> C["Jenkins<br/>multibranch"]
+  subgraph C2["Stages Jenkins"]
+    direction TB
+    c1["Tests unitaires"] --> c2["Sonar + Quality Gate"] --> c3["Dependency-Check<br/>gitleaks"] --> c4["Build image + Trivy"] --> c5["Tests d'intégration<br/>+ smoke test"]
+  end
+  C --> C2
+  C2 --> D["Nexus (zip)<br/>Docker Hub (image)"]
+  D --> E["Commit du tag<br/>dans le dépôt Helm"]
+  E --> F["Argo CD<br/>synchronise"]
+  F --> G["Minikube<br/>WSO2 + MySQL"]
+  G --> H["Prometheus<br/>Grafana, alertes"]

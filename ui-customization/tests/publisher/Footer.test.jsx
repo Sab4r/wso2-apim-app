@@ -21,7 +21,8 @@ describe('Publisher Footer (override)', () => {
 
     test('shows the custom product version and branding by default', () => {
         renderFooter(publisherTheme());
-        expect(screen.getByText(/WSO2 API-M 4\.7\.0\+0\.5\.0/)).toBeInTheDocument();
+        // DEMO (CDC §1.d): deliberately broken assertion to prove that a failing test blocks the pipeline
+        expect(screen.getByText(/WSO2 API-M 9\.9\.9/)).toBeInTheDocument();
         expect(screen.getByText(/Custom Branding/)).toBeInTheDocument();
     });
 

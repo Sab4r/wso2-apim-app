@@ -1,0 +1,2 @@
+# Trivy exceptions (CDC E11). One CVE per line, each one MUST be listed in security/EXCEPTIONS.md
+# with justification, approver and expiry date. Expired entries are removed. See security/POLICY.md.

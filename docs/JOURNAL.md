@@ -50,3 +50,106 @@ Les décisions qui demandent une action du propriétaire sont marquées **⚠️
 ### VERSION
 - PR `fix/main-version` → main : `4.7.0+0.5.0` ; PR `fix/develop-version` → develop : `4.7.0+0.6.0-SNAPSHOT`.
 - Tags `0.3.0`/`0.4.0` sans `v` : conformes à `Jenkinsfile.production`, rien n'est renommé (voir CHANGELOG-DEVOPS).
+
+
+---
+
+## 2026-11-29 — C1 : infrastructure locale (en cours)
+
+**Fait**
+- Scripts idempotents `deployment-docs/scripts/00…07` (bash) : Minikube profil `apim` (8 Go / 4 CPU ; l'ancien profil
+  `minikube` de 6 Go est conservé, rien n'est supprimé), Envoy Gateway v1.7.0, Argo CD (chart 10.20.0, app v3.6.3),
+  secrets K8s, outils Docker, accès Jenkins → cluster, configuration Sonar/Nexus par API.
+- TLS : CA locale `apim-gitops-local-ca` + certificat `*.wso2.com` signé (les domaines `*.wso2.com` sont HSTS) ;
+  le certificat d'exemple WSO2 a été retiré de `manifests/custom-gateway.yml`. CA importée par le propriétaire :
+  `https://argocd.wso2.com` est validé par le magasin Windows (HTTP 200, vérification OK).
+- Jenkins as code : image `tools/jenkins` (plugins + helm, helm-unittest, kubectl, argocd, trivy, gitleaks,
+  sonar-scanner, Dependency-Check, Maven, Node 22, newman), JCasC sans aucune valeur secrète (fichiers montés
+  dans `/run/secrets`), jobs job-dsl : multibranch `wso2-apim-app`, `wso2-apim-helm`, dossier `gitflow/`
+  (release, production, hotfix).
+- GitHub App `apim-gitops-jenkins-sab4r` (id 5975341) créée par le flux manifest (serveur local
+  `tools/github-app/callback-server.mjs`) et installée sur les 4 dépôts ; credentials `github-app-jenkins` et
+  `github-credentials` de type GitHub App ; le token `gh` du propriétaire a été retiré de Jenkins.
+- Webhooks GitHub → smee.io → Jenkins sur `wso2-apim-app` et `wso2-apim-helm` ; livraisons `ping`, `push` et
+  `pull_request` en 200.
+- Preuve des GitHub Checks : PR `Sab4r/wso2-apim-helm#2` → checks `helm-lint`, `helm-unittest`, `trivy-config`,
+  `Jenkins` au vert ; PR #2 (→ develop) puis #3 (develop → main) fusionnées.
+- Argo CD : AppProject `wso2-project` + Application `wso2` déclaratives (autosync, selfHeal, prune) sur
+  `Sab4r/wso2-apim-helm@main` → **Synced / Healthy**, pod WSO2 `Running 1/1`, `https://am.wso2.com/services/Version` → 200.
+- SonarQube 26.11 (Community Build, pas de tag LTA) : mot de passe admin, token d'analyse, webhook signé.
+- Nexus 3.98.3 (port hôte 8082) : admin, EULA CE, accès anonyme coupé, `helm-hosted`, rôle + utilisateur `ci-deployer`.
+- ServiceAccount `jenkins-deployer` : lecture seule sur `apim` (vérifié depuis le conteneur Jenkins : list pods
+  `apim` = yes, delete = no, `argocd` = no) ; compte Argo CD `jenkins` (get/sync).
+
+**Problèmes et corrections**
+| Problème | Correction |
+|---|---|
+| Plugin helm : `--verify` inconnu (helm 3.19) | option retirée du Dockerfile Jenkins |
+| JCasC : `excludeClientIPFromCrumb` n'existe plus → Jenkins 503 | `crumbIssuer: standard` ; JCasC monté en volume |
+| Port 8081 occupé par un service Windows local | Nexus publié sur 8082 (service local non touché) |
+| SonarQube : mot de passe sans caractère spécial refusé ; webhook vers adresse privée refusé | mot de passe complété ; `sonar.validateWebhooks=false` (choix documenté, runbook §10) |
+| Git Bash réécrit `/nexus-data/...` et les chemins `--env-file` | `MSYS_NO_PATHCONV` ciblé, `docker exec` sur l'id du conteneur |
+| Premier scan multibranch : build automatique de toutes les branches (dont `main`) | builds `main` et branches déjà fusionnées interrompus avant tout push ; seul `develop` conservé |
+| Build `develop` #1 : `No such image` à l'étape Inspect | buildx (driver docker-container) : ajout de `docker build --load` (PR wso2-apim-app #4) |
+| Token Docker Hub « read-only public » → `ImagePullBackOff` (`insufficient scopes`) | nouveau token Read & Write ; push de test réussi ; `03-secrets.sh` + `04-tools.sh` réappliqués |
+| `secrets.env` écrasé lors d'une édition manuelle (09:00) | valeurs récupérées depuis leurs copies déployées (Secret `apim-secret`, fichiers Jenkins) ; mots de passe admin Sonar, Nexus, Argo CD et Grafana régénérés ; Sonar et Nexus re-provisionnés sur des volumes `*-v2` (v1 conservés) ; sauvegarde `secrets.env.bak` à chaque écriture |
+| Nexus : verrouillage 429 après des connexions en échec | redémarrage du conteneur (verrou en mémoire) ; le script attend sans réessayer de mauvais mot de passe |
+| Mot de passe `ci-deployer` affiché dans une trace de débogage | **rotation immédiate** (Nexus + Jenkins `nexus-creds`) ; plus de `bash -x` sur les scripts qui manipulent des secrets |
+
+**Inventaire des secrets après l'incident `secrets.env` (2026-11-29)**
+| Secret | État | Appliqué à |
+|---|---|---|
+| Token Docker Hub | nouveau (Read & Write) | `dockerhub-pull-secret`, Jenkins `dockerhub-credentials` |
+| Admin Jenkins | intact (récupéré) | JCasC |
+| Admin Nexus | régénéré | Nexus v2 |
+| `ci-deployer` Nexus | régénéré (rotation) | Nexus v2, Jenkins `nexus-creds` |
+| Admin Sonar, token d'analyse | régénérés | Sonar v2, Jenkins `sonar-token` |
+| Secret webhook Sonar, mot de passe Postgres Sonar | intacts | Sonar v2, Jenkins |
+| Admin Argo CD | régénéré | Argo CD (Helm) |
+| Token Argo CD `jenkins` | intact (vérifié : GET application = 200) | Jenkins `argocd-token` |
+| Admin WSO2, clé de chiffrement, MySQL root/apim | intacts (récupérés du Secret `apim-secret`) | `apim-secret` |
+| Admin Grafana | régénéré (Grafana pas encore déployé) | phase 4 |
+| Clé GitHub App, URL smee | intactes (fichiers séparés) | Jenkins, compose |
+
+**Confidentialité**
+- Dépôt `apim-devops-workspace` passé en privé ; les fichiers de travail locaux n'y sont plus suivis.
+- Les 4 dépôts ignorent ces fichiers ; aucun n'est suivi. Dans l'historique amont (antérieur à ce travail) :
+  un fichier de travail local ajouté puis supprimé dans `ci-app-pipelines` (commits `d78ab7c`, `80e60c2`, juillet-août 2026,
+  autre auteur) et un fichier de configuration embarqué dans un paquet npm (`node_modules/selfsigned/…`,
+  commit `618e628`) dans `wso2-apim-app`. Signalé au propriétaire, pas de réécriture d'historique.
+
+---
+
+## 2026-11-29 (10:20) — Point de contrôle C1 terminé, phase 1 en cours, arrêt §D.5
+
+**C1 terminé**
+- Bout en bout validé : commit sur develop (PR #4 fusionnée) → webhook → build `wso2-apim-app/develop #2` (SUCCESS)
+  → push `sab4r/wso2am-custom:4.7.0_0.6.0-SNAPSHOT-ced3b26ed` → commit GitOps `ce1b555` sur `wso2-apim-helm@main`
+  → Argo CD Synced/Healthy → pod `Running 1/1` → `https://am.wso2.com/services/Version` = 200 (capture 16a).
+- Startup probe trop courte (110 s) → boucle de redémarrages du nouveau pod ; budget porté à 6 min par PR
+  (`wso2-apim-helm#5`, `#6`), vérifié par helm-unittest.
+- Rulesets `protect-main-develop` actifs sur les 4 dépôts (PR obligatoire, pas de force-push ni de suppression,
+  check `Jenkins` requis pour app et helm, GitHub App Jenkins en bypass) — capture 01d.
+- Outillage de captures publié (`deployment-docs#3`) ; captures 01a-d, 03b, 04a, 16a vérifiées une à une.
+
+**Phase 1 (en cours, branche `feature/phase-1`, non poussée)**
+- Tests unitaires : 14 tests Jest (3 suites), couverture lignes 76,8 % ; helm-unittest 9 assertions de tests (8 tests).
+- Tests d'intégration écrits : `docker-compose.yml` (MySQL 8.0.46 + APIM + runner pytest), scripts WSO2 copiés depuis
+  l'image de base, `conf/deployment.toml` MySQL (`$env{}`), pilote `mysql-connector-j` 9.3.0 (SHA-256 vérifié),
+  `scripts/wait-for-apim.sh`, 4 scénarios pytest (DCR + token + création API + ligne `AM_API`, publication + DevPortal,
+  401 sans token, 400 payload invalide).
+- Jenkinsfile : étapes `Unit Tests`, `Integration Tests`, `Smoke Test` via `runCheckedStep()`, JUnit + archives.
+
+**Arrêt (§D.5 ressources)** : pendant le build local de l'image (webpack ~6 Go) avec Minikube (8 Go) et la pile
+d'outils (~3 Go), le moteur Docker Desktop ne répond plus (HTTP 500 sur toutes les routes de l'API). Aucune commande
+`wsl` ni redémarrage forcé lancé (consigne). Options proposées au propriétaire dans `A-FAIRE-PAR-SABER.md`.
+
+---
+
+## Incidents (builds Jenkins `wso2-apim-app/develop`)
+
+| Build | Date (UTC) | Résultat | Cause | Correction / suite |
+|---|---|---|---|---|
+| #1 | 2026-11-29 07:34 | ❌ échec à `Inspect Image` (`No such image`) | Dans le conteneur Jenkins, buildx utilise le driver `docker-container` : sans `--load`, l'image reste dans le cache de build et n'arrive pas dans le démon | `docker build --load` (PR `wso2-apim-app#4`, fusionnée) |
+| #2 | 2026-11-29 08:33 | ✅ vert de bout en bout (déclenché par webhook « Push event to branch develop ») | — | **Preuve C1.10** : push `sab4r/wso2am-custom:4.7.0_0.6.0-SNAPSHOT-ced3b26ed` → commit GitOps `ce1b555` → Argo CD Synced/Healthy → pod `Running` (capture 16a) |
+| #3 | 2026-11-29 09:02 | ❌ tué à l'étape `Build` après 51 min | Relancé par un rechargement JCasC (doublon de #2) ; build en parallèle d'un build local → saturation mémoire de la VM Docker Desktop (15,5 Go), moteur figé (HTTP 500) | Docker Desktop redémarré, `.wslconfig` porté à 22 Go / 8 CPU par le propriétaire ; **verrou `heavy`** (Lockable Resources dans le pipeline + `deployment-docs/scripts/heavy.sh` en local) : un seul gros process à la fois, SonarQube et Nexus en pause pendant les builds d'image et les tests d'intégration ; IP de Jenkins fixée sur le réseau Minikube (192.168.58.100) après un conflit d'adresse au redémarrage. Aucun build relancé à la main (le #2 suffit comme preuve). |

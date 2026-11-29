@@ -83,7 +83,7 @@ flowchart TB
     prom -.-> wso2
 ```
 
-**Règles** (CDC §3 + CLAUDE.md) :
+**Règles** (CDC §3 + plan de travail du projet) :
 - tout échec d'une étape bloquante (tests, Quality Gate, CVSS ≥ 7, Trivy CRITICAL) arrête l'aval ;
 - **PR** : tout jusqu'au *Smoke Test image*, sans push, sans Nexus release, sans déploiement ;
 - **develop** : snapshot Nexus + image `…-SNAPSHOT-<sha>` + déploiement staging ;

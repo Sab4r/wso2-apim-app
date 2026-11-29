@@ -140,8 +140,19 @@ out
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .vite/
-# Secrets locaux (MODE-AUTONOME §B) — jamais versionnés
+# Secrets locaux — jamais versionnés
 .apim-secrets/
 *.pem
 *.key
 secrets.env
+
+# Tests / rapports (E04)
+node_modules/
+coverage/
+reports/
+# Fichiers de travail locaux (non publiés)
+CLAUDE.md
+MODE-AUTONOME.md
+.claude/
+docs/captures/.last-run.json
+.env

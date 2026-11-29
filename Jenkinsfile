@@ -54,6 +54,8 @@ pipeline {
         HELM_REPO       = "wso2-apim-helm"
         HELM_BRANCH     = "main"
         HELM_PATH       = "wso2-chart"
+        // Unique docker compose project per build for the integration tests
+        COMPOSE_PROJECT_NAME = "it-${env.BUILD_TAG.toLowerCase().replaceAll('[^a-z0-9-]', '-')}"
     }
 
     stages {
@@ -198,32 +200,118 @@ pipeline {
             }
         }
 
-        stage('Build') {
+        stage('Unit Tests') {
             steps {
                 script {
-                    runCheckedStep('build', 'Build Docker image') {
-                        echo "Build ${env.IMAGE_NAME}:${env.IMAGE_TAG}"
-                        sh """
-                        docker build \\
-                          --load \\
-                          --no-cache \\
-                          --label git-sha=${env.GIT_SHA} \\
-                          --label branch=${env.BRANCH_NAME} \\
-                          --label version=${env.RAW_VERSION} \\
-                          -t ${env.IMAGE_NAME}:${env.IMAGE_TAG} .
-                        """
+                    runCheckedStep('unit-tests', 'Unit tests (Jest + React Testing Library)') {
+                        sh '''
+                          set -e
+                          mkdir -p reports
+                          cd ui-customization
+                          npm ci --no-audit --no-fund
+                          npm run test:ci
+                        '''
                     }
                 }
             }
         }
 
-        stage('Inspect Image') {
-            steps {
-                script {
-                    runCheckedStep('inspect', 'Inspect Docker image') {
-                        sh "docker image inspect ${env.IMAGE_NAME}:${env.IMAGE_TAG}"
+        // One heavy process at a time on the shared Docker host (image build + integration stack):
+        // global lock "heavy" (Lockable Resources) + SonarQube/Nexus paused, always resumed afterwards.
+        stage('Image + integration (heavy)') {
+            options { lock(resource: 'heavy') }
+            stages {
+                stage('Pause tools') {
+                    steps { sh 'docker pause apim-tools-sonarqube-1 apim-tools-sonar-db-1 apim-tools-nexus-1 >/dev/null 2>&1 || true' }
+                }
+                stage('Build') {
+                    steps {
+                        script {
+                            runCheckedStep('build', 'Build Docker image') {
+                                echo "Build ${env.IMAGE_NAME}:${env.IMAGE_TAG}"
+                                sh """
+                                docker build \\
+                                  --load \\
+                                  --label git-sha=${env.GIT_SHA} \\
+                                  --label branch=${env.BRANCH_NAME} \\
+                                  --label version=${env.RAW_VERSION} \\
+                                  -t ${env.IMAGE_NAME}:${env.IMAGE_TAG} .
+                                """
+                            }
+                        }
                     }
                 }
+
+                stage('Inspect Image') {
+                    steps {
+                        script {
+                            runCheckedStep('inspect', 'Inspect Docker image') {
+                                sh "docker image inspect ${env.IMAGE_NAME}:${env.IMAGE_TAG}"
+                            }
+                        }
+                    }
+                }
+
+                stage('Integration Tests') {
+                    steps {
+                        script {
+                            runCheckedStep('integration-tests', 'Integration tests (compose APIM + MySQL, pytest)') {
+                                // Throw-away passwords generated per build: no credential stored for the IT stack.
+                                sh '''
+                                  set -e
+                                  mkdir -p reports
+                                  export WSO2_ADMIN_PASSWORD="$(openssl rand -hex 16)"
+                                  export MYSQL_ROOT_PASSWORD="$(openssl rand -hex 16)"
+                                  export MYSQL_APIM_PASSWORD="$(openssl rand -hex 16)"
+                                  export APIM_HTTPS_PORT=0 APIM_GW_PORT=0
+                                  sh scripts/compose-up.sh
+                                  docker compose --profile it build tests
+                                  rc=0
+                                  docker compose --profile it run --name "${COMPOSE_PROJECT_NAME}-runner" tests || rc=$?
+                                  docker cp "${COMPOSE_PROJECT_NAME}-runner:/reports/junit-it.xml" reports/junit-it.xml || true
+                                  if [ "$rc" -ne 0 ]; then
+                                    docker compose logs --no-color --tail=200 apim > reports/it-apim.log 2>&1 || true
+                                  fi
+                                  exit "$rc"
+                                '''
+                            }
+                        }
+                    }
+                    post {
+                        always {
+                            sh '''
+                              docker rm -f "${COMPOSE_PROJECT_NAME}-runner" >/dev/null 2>&1 || true
+                              docker compose --profile it down -v --remove-orphans --rmi local || true
+                            '''
+                        }
+                    }
+                }
+
+                stage('Smoke Test') {
+                    steps {
+                        script {
+                            runCheckedStep('smoke-test', 'Smoke test of the image (/services/Version)') {
+                                // Container on the "jenkins" network so the controller reaches it by name.
+                                sh """
+                                  set -e
+                                  docker rm -f wso2-test-${env.GIT_SHA} >/dev/null 2>&1 || true
+                                  docker run -d --name wso2-test-${env.GIT_SHA} --network jenkins ${env.IMAGE_NAME}:${env.IMAGE_TAG}
+                                  sh scripts/wait-for-apim.sh https://wso2-test-${env.GIT_SHA}:9443 600
+                                  curl -sk https://wso2-test-${env.GIT_SHA}:9443/services/Version | grep -q 'WSO2'
+                                  docker inspect -f '{{.State.Running}}' wso2-test-${env.GIT_SHA} | grep -q true
+                                """
+                            }
+                        }
+                    }
+                    post {
+                        always {
+                            sh "docker rm -f wso2-test-${env.GIT_SHA} >/dev/null 2>&1 || true"
+                        }
+                    }
+                }
+            }
+            post {
+                always { sh 'docker unpause apim-tools-sonarqube-1 apim-tools-sonar-db-1 apim-tools-nexus-1 >/dev/null 2>&1 || true' }
             }
         }
 
@@ -325,6 +413,8 @@ pipeline {
             """
         }
         always {
+            junit allowEmptyResults: true, testResults: 'reports/junit-*.xml'
+            archiveArtifacts allowEmptyArchive: true, artifacts: 'reports/**, coverage/lcov.info, coverage/cobertura-coverage.xml'
             script {
                 if (env.GIT_SHA) {
                     sh "docker rm -f wso2-test-${env.GIT_SHA} 2>/dev/null || true"

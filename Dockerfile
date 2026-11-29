@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.7
 # ================================================================
 # Stage 1: Extract the full, untouched webapps from the base image
 # ================================================================
@@ -51,6 +52,11 @@ LABEL org.opencontainers.image.base.name="docker.io/wso2/wso2am:4.7.0"
 
 USER root
 
+# --- MySQL JDBC driver (apim_db / shared_db on MySQL: docker compose + Minikube) ---
+# Pinned version, SHA-256 verified at build time (SHA-1 cross-checked with Maven Central).
+ARG MYSQL_CONNECTOR_VERSION=9.3.0
+ADD --chown=wso2carbon:wso2 --chmod=0644     --checksum=sha256:6c8e6692b521376d89bc5618c16cdeaf8c61854329f4fa25677ed08776c5bb76     https://repo1.maven.org/maven2/com/mysql/mysql-connector-j/${MYSQL_CONNECTOR_VERSION}/mysql-connector-j-${MYSQL_CONNECTOR_VERSION}.jar     /home/wso2carbon/wso2am-4.7.0/repository/components/lib/
+
 # --- Devportal artifacts ---
 COPY --from=ui-build /build/webapps/devportal/site/public/dist/ \
      /home/wso2carbon/wso2am-4.7.0/repository/deployment/server/webapps/devportal/site/public/dist/
@@ -71,5 +77,8 @@ COPY --from=ui-build /build/webapps/publisher/site/public/pages/index.jsp \
 #   COPY --from=ui-build /build/webapps/admin/site/public/pages/index.jsp <webapps>/admin/site/public/pages/index.jsp
 
 USER wso2carbon
+
+# Container-level health (docker / compose): Carbon answers on /services/Version once started.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=180s --retries=5   CMD curl -skf https://localhost:9443/services/Version >/dev/null || exit 1
 
 EXPOSE 9443 8243 8280 9611 9711

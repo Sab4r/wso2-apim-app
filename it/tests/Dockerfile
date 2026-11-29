@@ -6,7 +6,7 @@ WORKDIR /it
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY --from=scripts wait-for-apim.sh /usr/local/bin/wait-for-apim.sh
-COPY . .
+COPY conftest.py test_api_lifecycle.py ./
 RUN chmod +x /usr/local/bin/wait-for-apim.sh && useradd -m tester && mkdir -p /reports && chown tester /reports
 USER tester
 ENTRYPOINT ["sh", "-c", "wait-for-apim.sh \"$APIM_URL\" \"${WAIT_TIMEOUT:-600}\" && pytest -v --junitxml=/reports/junit-it.xml -o junit_suite_name=integration"]

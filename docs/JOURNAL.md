@@ -31,3 +31,22 @@ Les décisions qui demandent une action du propriétaire sont marquées **⚠️
   et elle est irréversible, cf. §D.3). L'empreinte est ignorée dans `.gitleaksignore` pour ne pas bloquer les pushes ;
   tout **nouveau** secret reste bloquant.
 - L'utilisateur a demandé de ne plus être interrompu : la décision est tracée ici et rappelée dans le récapitulatif final.
+
+### Incident C0 : les « copies » Sab4r de app et helm étaient des redirections vers upstream
+- Constat : `Sab4r/wso2-apim-app` et `Sab4r/wso2-apim-helm` renvoyaient vers `apim-gitops/*` (même identifiant de dépôt :
+  le dépôt avait été transféré à l'organisation). Le premier `git push origin feature/phase-0` est donc arrivé
+  **sur upstream**.
+- Correction immédiate : suppression des 2 branches `feature/phase-0` poussées par erreur sur `apim-gitops/*`
+  (rien d'autre n'a été touché). La branche `develop` d'apim-gitops (même SHA que `main`) date d'une session précédente
+  et a été laissée en place.
+- Création de vraies copies **non-fork** `Sab4r/wso2-apim-app` et `Sab4r/wso2-apim-helm` (publiques, comme les 2 autres dépôts),
+  pour que `gh pr create` ne puisse jamais cibler l'organisation par défaut.
+- `wso2-apim-helm` : la protection push de GitHub refuse l'historique, qui contient le PAT Docker Hub. La copie démarre donc
+  d'un commit d'import (`2f7931d`, arbre identique à `apim-gitops@b14330f`), sur lequel les commits de la phase 0
+  ont été rejoués (arbre final vérifié identique). L'historique complet reste disponible sur apim-gitops et en local
+  (`backup/phase-0-pre-import`). Aucun historique distant n'a été réécrit.
+- Garde-fou ajouté : avant chaque push, `gh api repos/Sab4r/<repo> -q .full_name` doit renvoyer `Sab4r/<repo>`.
+
+### VERSION
+- PR `fix/main-version` → main : `4.7.0+0.5.0` ; PR `fix/develop-version` → develop : `4.7.0+0.6.0-SNAPSHOT`.
+- Tags `0.3.0`/`0.4.0` sans `v` : conformes à `Jenkinsfile.production`, rien n'est renommé (voir CHANGELOG-DEVOPS).

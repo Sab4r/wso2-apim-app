@@ -34,9 +34,8 @@ void runCheckedStep(String checkName, String title, Closure body) {
 }
 
 pipeline {
-    agent {
-        label 'slave_1'
-    }
+    // The deployment guide runs builds on the Jenkins controller (no 'slave_1' agent exists).
+    agent any
 
     options {
         timestamps()
@@ -50,7 +49,7 @@ pipeline {
         GITHUB_CREDS    = "github-credentials"
         GITHUB_APP      = "github-app-jenkins"
         DOCKER_CREDS    = "dockerhub-credentials"
-        REPO_OWNER      = "WSO2-Project"
+        REPO_OWNER      = "Sab4r"
         APP_REPO        = "wso2-apim-app"
         HELM_REPO       = "wso2-apim-helm"
         HELM_BRANCH     = "main"
@@ -87,11 +86,24 @@ pipeline {
                             env.IMAGE_TAG  = dockerTag("${v.wso2}+${v.custom}")
                             env.DEPLOY_ENV = 'production'
 
-                        } else if (env.BRANCH_NAME == branchDevelop || env.BRANCH_NAME ==~ hotfixBranchPattern) {
+                        } else if (env.BRANCH_NAME == branchDevelop) {
                             if (v.tag != 'SNAPSHOT') {
                                 error("${env.BRANCH_NAME} expects a -SNAPSHOT VERSION, got '-${v.tag ?: '(none)'}'")
                             }
                             env.IMAGE_TAG  = dockerTag("${v.wso2}+${v.custom}-SNAPSHOT-${env.GIT_SHA}")
+                            env.DEPLOY_ENV = 'staging'
+
+                        } else if (env.BRANCH_NAME ==~ hotfixBranchPattern) {
+                            // Jenkinsfile.hotfix (ci-app-pipelines) writes a FINAL version X+Y.Z.W
+                            if (v.tag) {
+                                error("${env.BRANCH_NAME} expects a final VERSION (no suffix), got '-${v.tag}'")
+                            }
+                            def hm = env.BRANCH_NAME =~ hotfixBranchPattern
+                            String hotfixVersion = hm[0][1]
+                            if (hotfixVersion != v.custom) {
+                                error("Branch version (${hotfixVersion}) != VERSION file custom version (${v.custom})")
+                            }
+                            env.IMAGE_TAG  = dockerTag("${v.wso2}+${v.custom}-${env.GIT_SHA}")
                             env.DEPLOY_ENV = 'staging'
 
                         } else if (env.CHANGE_ID) {
@@ -258,26 +270,22 @@ pipeline {
                     runCheckedStep('helm', 'Update Helm values') {
                         echo 'Update helm-repo values.yaml'
 
-                        withCredentials([usernamePassword(
-                            credentialsId: env.GITHUB_CREDS,
-                            usernameVariable: 'GIT_USER',
-                            passwordVariable: 'GIT_TOKEN'
-                        )]) {
+                        // gitUsernamePassword: no token in the clone URL, logs or .git/config
+                        withCredentials([gitUsernamePassword(credentialsId: env.GITHUB_CREDS)]) {
                             sh """
-                            git config --global user.name "Jenkins"
-                            git config --global user.email "jenkins@company.com"
-
+                            set -e
                             rm -rf helm-repo-temp
 
-                            git clone https://${GIT_USER}:${GIT_TOKEN}@github.com/${env.REPO_OWNER}/${env.HELM_REPO}.git helm-repo-temp
+                            git clone --branch ${env.HELM_BRANCH} https://github.com/${env.REPO_OWNER}/${env.HELM_REPO}.git helm-repo-temp
                             cd helm-repo-temp
-                            git checkout ${env.HELM_BRANCH}
+                            git config user.name  "Jenkins CI"
+                            git config user.email "jenkins-ci@wso2-project"
 
-                            sed -i 's|tag:.*|tag: ${env.IMAGE_TAG}|' ${env.HELM_PATH}/values.yaml
-                            sed -i 's|tag:.*|tag: ${env.IMAGE_TAG}|' ${env.HELM_PATH}/values-gateway.yml
+                            # Only wso2.deployment.image.tag (6-space indent) is touched, then verified
+                            sed -i -E 's|^(      tag: ).*\$|\\1"${env.IMAGE_TAG}"|' ${env.HELM_PATH}/values.yaml
+                            test "\$(grep -c '^      tag: "${env.IMAGE_TAG}"\$' ${env.HELM_PATH}/values.yaml)" -eq 1
 
                             git add ${env.HELM_PATH}/values.yaml
-                            git add ${env.HELM_PATH}/values-gateway.yml
 
                             if ! git diff --cached --quiet; then
                                 git commit -m "ci: update image tag ${env.IMAGE_TAG} [skip ci]"

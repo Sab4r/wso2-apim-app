@@ -1,0 +1,54 @@
+# CHANGELOG DevOps / DevSecOps
+
+Journal des corrections apportées à la chaîne CI/CD, avec la **raison** de chaque changement.
+Format : une section par phase, une entrée par correction (dépôt · fichier · quoi · pourquoi).
+
+---
+
+## Phase 0 — Audit et corrections bloquantes (2026-11-29, branche `feature/phase-0`)
+
+### Préalable Git
+- Création de la branche `develop` depuis `main` dans les 4 dépôts `Sab4r/*` (absente des forks) :
+  le modèle Gitflow et le pipeline (`branchDevelop`) en dépendent.
+- ⚠️ **Constat non corrigé (attente de PR)** : `main` de `wso2-apim-app` contient
+  `VERSION = 4.7.0+0.5.0-SNAPSHOT` (apporté par la PR upstream #27 develop→main). Le garde-fou
+  `Init` fait donc **échouer tout build de `main`**. Correction proposée : PR `fix/main-version` → `main`
+  remettant `4.7.0+0.4.0` (dernier tag final `0.4.0`), `develop` restant à `4.7.0+0.5.0-SNAPSHOT`.
+
+### Points §0.3 du plan
+
+| # | Dépôt · fichier | Correction | Raison |
+|---|---|---|---|
+| 1 | app · `Dockerfile` | Suppression de `COPY ui-customization/devportal/index.jsp` | Le fichier n'existe pas → `docker build` échouait (`COPY failed: not found`). L'`index.jsp` est **généré par webpack** (`index.jsp.hbs`) pendant `build:prod` puis copié dans l'étape finale : un fichier statique aurait de toute façon référencé de mauvais bundles. |
+| 2 | app · `Jenkinsfile` (Update Helm) | Ne modifie plus que `wso2-chart/values.yaml` ; `sed` ciblé sur `wso2.deployment.image.tag` (indentation 6) + vérification `grep -c == 1` | `values-gateway.yml` n'existe pas dans `wso2-apim-helm` → `sed`/`git add` échouaient. L'ancien `sed 's|tag:.*|…|'` réécrivait **toute** ligne contenant `tag:`. |
+| 2b | app · `Jenkinsfile` (Update Helm) | `gitUsernamePassword` au lieu du token dans l'URL de clone ; `git config` local au lieu de `--global` | Le token apparaissait dans l'URL (process list, `.git/config` du workspace) ; `--global` modifiait la config de l'agent pour tous les jobs. |
+| 3 | app · `Jenkinsfile`, `Dockerfile`, `README.md` ; helm · `README.md` ; ci-app-pipelines · 3 Jenkinsfiles + `README.md` ; deployment-docs · `README.md` | `WSO2-Project`, `apim-gitops` (cibles), `apim-gitflow`, **`apim-gitgflow`** → `Sab4r` | Les pipelines visaient des organisations qui ne sont pas les nôtres (et une faute de frappe dans `Jenkinsfile.production`) : clones / push / tags impossibles. Les liens vers la documentation d'origine `github.com/apim-gitops` (README d'organisation) sont conservés volontairement. |
+| 3b | app · `Dockerfile` | Labels OCI déplacés dans l'**étape finale** ; `org.opencontainers.image.source` → `Sab4r` ; ajout `title`, `base.name` ; suppression du `version="1.0.0"` figé | Les `LABEL` étaient dans l'étape `ui-build` : ils **n'apparaissaient pas** dans l'image publiée. La version est déjà injectée par le CI (`--label version=…`). |
+| 4 | app · `Dockerfile` | Suppression des 2 `COPY` admin (`dist/`, `index.jsp`) de l'étape finale, remplacés par un commentaire | Le build admin est commenté : on recopiait le `dist/` **d'origine** de l'image de base sur lui-même (vérifié dans `wso2/wso2am:4.7.0`). Couche inutile, comportement identique. |
+| 5 | helm · `confs/instance-1/deployment.toml` | Bloc `[super_admin]` templatisé (Secure Vault → `$env{WSO2_ADMIN_PASSWORD}` → `adminPassword` → `fail`) | `admin`/`admin` était **codé en dur** : `values.yaml` était ignoré sur l'instance 1 (la seule déployée). |
+| 5b | helm · `values.yaml` | `existingSecret.secretName: apim-secret`, clés `adminPassword`, `encryptionKey` ; `adminPassword: ""` ; `encryption.key: ""` | Exigence E11 / §0.4 : aucun secret en clair dans Git. La clé de chiffrement symétrique était aussi en clair. Les clés DB (`apimDBPassword`, `sharedDBPassword`) arrivent en phase 3. |
+| 5c | helm · `values.yaml` | `repository: changeme` → `sab4r/wso2am-custom` ; tag entre guillemets | Argo CD ne pouvait pas tirer l'image custom. |
+| 6 | app · `Jenkinsfile` (Init), `README.md` | `hotfix/*` : VERSION **finale** exigée (pas de suffixe), version custom = nom de branche, tag `<WSO2>_<CUSTOM>-<sha>` | `Jenkinsfile.hotfix` (ci-app-pipelines) écrit `X+Y.Z.W` sans `-SNAPSHOT` → l'ancien contrôle faisait échouer **toute** branche hotfix. Le README avait raison, le code a été aligné. |
+
+### Autres corrections
+| Dépôt · fichier | Correction | Raison |
+|---|---|---|
+| app · `Jenkinsfile` | `agent { label 'slave_1' }` → `agent any` (anticipé de la §1.c) | Le guide (deployment-docs §10–11) exécute les builds sur le contrôleur, aucun agent `slave_1` n'existe → le build restait en attente indéfiniment. Aligné sur ci-app-pipelines. |
+| app · `README.md` | Étape *Smoke Test* marquée « non implémentée (phase 1) » ; format du tag PR corrigé (`4.7.0_0.5.0-pr42-<sha>`) ; message de commit Helm réel | La doc décrivait des comportements absents ou différents du code. |
+| helm · `README.md`, `wso2-chart/README.md` | Retrait de `values-gateway.yml`, `my-values.yaml`, `default_values.yaml`, `default_openshift_values.yaml` (inexistants) ; tableau des probes aligné sur les valeurs réelles (60 s / 10 s / 5) ; section *Secrets* | Documentation non reproductible. |
+| deployment-docs · `README.md` | Étape 9.1b création du Secret `apim-secret` ; image `sab4r/wso2am-custom` ; nouveau `sed` | Sans le Secret, le pod reste en `CreateContainerConfigError`. |
+
+### Problèmes connus, non corrigés en phase 0
+- **Mode HA cassé (pré-existant)** : `confs/instance-2/deployment.toml` ligne 16 contient un template malformé
+  (`{{ … | quote }"${carbon.protocol}…"}`) → `helm template --set wso2.deployment.highAvailability=true` échoue
+  (vérifié avant et après nos modifications). Sans impact tant que `highAvailability: false` ; à traiter avec helm-unittest (phase 1).
+- `confs/instance-1/deployment.toml` ne déclare pas de bloc `[encryption]` : la clé `encryptionKey` est injectée
+  (`WSO2_ENCRYPTION_KEY`) mais seule l'instance 2 l'utilise. À aligner en phase 3 (MySQL), avant toute donnée persistée.
+- Mots de passe par défaut `wso2carbon` (keystores, H2) dans `deployment.toml` : valeurs publiques WSO2 ; keystores
+  et H2 remplacés en phase 3/4.
+- `imagePullSecrets.enabled: false` dans `values.yaml` alors que le guide (§3.3, §9.1) décrit une image privée :
+  à confirmer selon la visibilité de `sab4r/wso2am-custom` sur Docker Hub.
+- `npm run bootstrap` (lerna) **passe** (190 s) : on le garde ; `node:22` non épinglé par digest : phase 2 (§2.e).
+- Le label `org.opencontainers.image.version` vaut `24.04` (hérité de la base Ubuntu) : le CI pose `--label version=…`
+  (clé non standard). À remplacer par `org.opencontainers.image.version` / `.revision` en phase 2 (§2.e).
+- Build local de ~24 min, dont 11 min pour le build webpack du Publisher : prévoir des timeouts Jenkins suffisants.

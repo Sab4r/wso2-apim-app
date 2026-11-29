@@ -34,9 +34,8 @@ void runCheckedStep(String checkName, String title, Closure body) {
 }
 
 pipeline {
-    agent {
-        label 'slave_1'
-    }
+    // The deployment guide runs builds on the Jenkins controller (no 'slave_1' agent exists).
+    agent any
 
     options {
         timestamps()
@@ -50,11 +49,13 @@ pipeline {
         GITHUB_CREDS    = "github-credentials"
         GITHUB_APP      = "github-app-jenkins"
         DOCKER_CREDS    = "dockerhub-credentials"
-        REPO_OWNER      = "WSO2-Project"
+        REPO_OWNER      = "Sab4r"
         APP_REPO        = "wso2-apim-app"
         HELM_REPO       = "wso2-apim-helm"
         HELM_BRANCH     = "main"
         HELM_PATH       = "wso2-chart"
+        // Unique docker compose project per build for the integration tests
+        COMPOSE_PROJECT_NAME = "it-${env.BUILD_TAG.toLowerCase().replaceAll('[^a-z0-9-]', '-')}"
     }
 
     stages {
@@ -87,11 +88,24 @@ pipeline {
                             env.IMAGE_TAG  = dockerTag("${v.wso2}+${v.custom}")
                             env.DEPLOY_ENV = 'production'
 
-                        } else if (env.BRANCH_NAME == branchDevelop || env.BRANCH_NAME ==~ hotfixBranchPattern) {
+                        } else if (env.BRANCH_NAME == branchDevelop) {
                             if (v.tag != 'SNAPSHOT') {
                                 error("${env.BRANCH_NAME} expects a -SNAPSHOT VERSION, got '-${v.tag ?: '(none)'}'")
                             }
                             env.IMAGE_TAG  = dockerTag("${v.wso2}+${v.custom}-SNAPSHOT-${env.GIT_SHA}")
+                            env.DEPLOY_ENV = 'staging'
+
+                        } else if (env.BRANCH_NAME ==~ hotfixBranchPattern) {
+                            // Jenkinsfile.hotfix (ci-app-pipelines) writes a FINAL version X+Y.Z.W
+                            if (v.tag) {
+                                error("${env.BRANCH_NAME} expects a final VERSION (no suffix), got '-${v.tag}'")
+                            }
+                            def hm = env.BRANCH_NAME =~ hotfixBranchPattern
+                            String hotfixVersion = hm[0][1]
+                            if (hotfixVersion != v.custom) {
+                                error("Branch version (${hotfixVersion}) != VERSION file custom version (${v.custom})")
+                            }
+                            env.IMAGE_TAG  = dockerTag("${v.wso2}+${v.custom}-${env.GIT_SHA}")
                             env.DEPLOY_ENV = 'staging'
 
                         } else if (env.CHANGE_ID) {
@@ -186,29 +200,223 @@ pipeline {
             }
         }
 
-        stage('Build') {
+        stage('Unit Tests') {
             steps {
                 script {
-                    runCheckedStep('build', 'Build Docker image') {
-                        echo "Build ${env.IMAGE_NAME}:${env.IMAGE_TAG}"
-                        sh """
-                        docker build \\
-                          --no-cache \\
-                          --label git-sha=${env.GIT_SHA} \\
-                          --label branch=${env.BRANCH_NAME} \\
-                          --label version=${env.RAW_VERSION} \\
-                          -t ${env.IMAGE_NAME}:${env.IMAGE_TAG} .
-                        """
+                    runCheckedStep('unit-tests', 'Unit tests (Jest + React Testing Library)') {
+                        sh '''
+                          set -e
+                          mkdir -p reports
+                          cd ui-customization
+                          npm ci --no-audit --no-fund
+                          npm run test:ci
+                        '''
                     }
                 }
             }
         }
 
-        stage('Inspect Image') {
+        stage('Secrets Scan') {
             steps {
                 script {
-                    runCheckedStep('inspect', 'Inspect Docker image') {
-                        sh "docker image inspect ${env.IMAGE_NAME}:${env.IMAGE_TAG}"
+                    runCheckedStep('secrets-scan', 'gitleaks (full history)') {
+                        sh '''
+                          mkdir -p reports
+                          gitleaks detect --no-banner --redact --report-format json --report-path reports/gitleaks.json
+                        '''
+                    }
+                }
+            }
+        }
+
+        stage('SonarQube') {
+            steps {
+                script {
+                    runCheckedStep('sonarqube', 'SonarQube analysis') {
+                        withSonarQubeEnv('sonarqube') {
+                            sh "sonar-scanner -Dsonar.projectVersion=${env.CUSTOM_VERSION} -Dsonar.scm.revision=${env.GIT_COMMIT}"
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('Quality Gate') {
+            steps {
+                script {
+                    runCheckedStep('quality-gate', 'SonarQube Quality Gate') {
+                        timeout(time: 5, unit: 'MINUTES') {
+                            waitForQualityGate abortPipeline: true
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('Dependency-Check') {
+            steps {
+                script {
+                    runCheckedStep('dependency-check', 'OWASP Dependency-Check (CVSS >= 7 blocks)') {
+                        withCredentials([string(credentialsId: 'nvd-api-key', variable: 'NVD_KEY')]) {
+                            sh '''
+                              mkdir -p reports/dependency-check
+                              # NVD data from the shared cache (dc-data volume), refreshed out of band with the NVD key
+                              # (heavy.sh run nvd-update): the build never waits on the NVD API.
+                              dependency-check --project wso2-apim-app \
+                                --scan ui-customization/package-lock.json --scan packaging/pom.xml \
+                                --data /var/cache/dependency-check --noupdate \
+                                --disableOssIndex --suppression security/dependency-check-suppressions.xml \
+                                --format HTML --format XML --format JSON --out reports/dependency-check \
+                                --failOnCVSS 7
+                            '''
+                        }
+                    }
+                }
+            }
+        }
+
+        // One heavy process at a time on the shared Docker host (image build + integration stack):
+        // global lock "heavy" (Lockable Resources) + SonarQube/Nexus paused, always resumed afterwards.
+        stage('Image + integration (heavy)') {
+            options { lock(resource: 'heavy') }
+            stages {
+                stage('Pause tools') {
+                    steps { sh 'docker pause apim-tools-sonarqube-1 apim-tools-sonar-db-1 apim-tools-nexus-1 >/dev/null 2>&1 || true' }
+                }
+                stage('Build') {
+                    steps {
+                        script {
+                            runCheckedStep('build', 'Build Docker image') {
+                                echo "Build ${env.IMAGE_NAME}:${env.IMAGE_TAG}"
+                                sh """
+                                docker build \\
+                                  --load \\
+                                  --label git-sha=${env.GIT_SHA} \\
+                                  --label branch=${env.BRANCH_NAME} \\
+                                  --label version=${env.RAW_VERSION} \\
+                                  -t ${env.IMAGE_NAME}:${env.IMAGE_TAG} .
+                                """
+                            }
+                        }
+                    }
+                }
+
+                stage('Inspect Image') {
+                    steps {
+                        script {
+                            runCheckedStep('inspect', 'Inspect Docker image') {
+                                sh "docker image inspect ${env.IMAGE_NAME}:${env.IMAGE_TAG}"
+                            }
+                        }
+                    }
+                }
+
+                stage('Trivy Scan') {
+                    steps {
+                        script {
+                            runCheckedStep('trivy', 'Trivy image scan (fixable CRITICAL blocks)') {
+                                sh """
+                                  mkdir -p reports/trivy
+                                  trivy image --quiet --scanners vuln --severity HIGH,CRITICAL --format json \
+                                    --output reports/trivy/trivy-image.json ${env.IMAGE_NAME}:${env.IMAGE_TAG} || true
+                                  trivy image --quiet --scanners vuln --severity HIGH,CRITICAL --format table \
+                                    --output reports/trivy/trivy-image.txt ${env.IMAGE_NAME}:${env.IMAGE_TAG} || true
+                                  trivy image --quiet --scanners vuln --severity CRITICAL --ignore-unfixed \
+                                    --ignorefile security/.trivyignore --exit-code 1 ${env.IMAGE_NAME}:${env.IMAGE_TAG}
+                                """
+                            }
+                        }
+                    }
+                }
+
+                stage('Integration Tests') {
+                    steps {
+                        script {
+                            runCheckedStep('integration-tests', 'Integration tests (compose APIM + MySQL, pytest)') {
+                                // Throw-away passwords generated per build: no credential stored for the IT stack.
+                                sh '''
+                                  set -e
+                                  mkdir -p reports
+                                  export WSO2_ADMIN_PASSWORD="$(openssl rand -hex 16)"
+                                  export MYSQL_ROOT_PASSWORD="$(openssl rand -hex 16)"
+                                  export MYSQL_APIM_PASSWORD="$(openssl rand -hex 16)"
+                                  export APIM_HTTPS_PORT=0 APIM_GW_PORT=0
+                                  sh scripts/compose-up.sh
+                                  docker compose --profile it build tests
+                                  rc=0
+                                  docker compose --profile it run --name "${COMPOSE_PROJECT_NAME}-runner" tests || rc=$?
+                                  docker cp "${COMPOSE_PROJECT_NAME}-runner:/reports/junit-it.xml" reports/junit-it.xml || true
+                                  if [ "$rc" -ne 0 ]; then
+                                    docker compose logs --no-color --tail=200 apim > reports/it-apim.log 2>&1 || true
+                                  fi
+                                  exit "$rc"
+                                '''
+                            }
+                        }
+                    }
+                    post {
+                        always {
+                            sh '''
+                              docker rm -f "${COMPOSE_PROJECT_NAME}-runner" >/dev/null 2>&1 || true
+                              docker compose --profile it down -v --remove-orphans --rmi local || true
+                            '''
+                        }
+                    }
+                }
+
+                stage('Smoke Test') {
+                    steps {
+                        script {
+                            runCheckedStep('smoke-test', 'Smoke test of the image (/services/Version)') {
+                                // Container on the "jenkins" network so the controller reaches it by name.
+                                sh """
+                                  set -e
+                                  docker rm -f wso2-test-${env.GIT_SHA} >/dev/null 2>&1 || true
+                                  docker run -d --name wso2-test-${env.GIT_SHA} --network jenkins ${env.IMAGE_NAME}:${env.IMAGE_TAG}
+                                  sh scripts/wait-for-apim.sh https://wso2-test-${env.GIT_SHA}:9443 600
+                                  curl -sk https://wso2-test-${env.GIT_SHA}:9443/services/Version | grep -q 'WSO2'
+                                  docker inspect -f '{{.State.Running}}' wso2-test-${env.GIT_SHA} | grep -q true
+                                """
+                            }
+                        }
+                    }
+                    post {
+                        always {
+                            sh "docker rm -f wso2-test-${env.GIT_SHA} >/dev/null 2>&1 || true"
+                        }
+                    }
+                }
+            }
+            post {
+                always { sh 'docker unpause apim-tools-sonarqube-1 apim-tools-sonar-db-1 apim-tools-nexus-1 >/dev/null 2>&1 || true' }
+            }
+        }
+
+        stage('Package & Publish Nexus') {
+            when {
+                allOf {
+                    not { changeRequest() }
+                    anyOf { branch branchDevelop; branch branchMain }
+                }
+            }
+            steps {
+                script {
+                    runCheckedStep('nexus', 'Maven artefact apim-customization -> Nexus') {
+                        // UI dist taken from the image just built and tested (no second webpack build)
+                        String rev = env.BRANCH_NAME == branchMain ? env.CUSTOM_VERSION : "${env.CUSTOM_VERSION}-SNAPSHOT"
+                        sh """
+                          set -e
+                          rm -rf packaging/target/ui-dist && mkdir -p packaging/target/ui-dist/devportal packaging/target/ui-dist/publisher
+                          cid=\$(docker create ${env.IMAGE_NAME}:${env.IMAGE_TAG})
+                          W=/home/wso2carbon/wso2am-4.7.0/repository/deployment/server/webapps
+                          docker cp \$cid:\$W/devportal/site/public/dist packaging/target/ui-dist/devportal/dist
+                          docker cp \$cid:\$W/publisher/site/public/dist packaging/target/ui-dist/publisher/dist
+                          docker rm \$cid >/dev/null
+                        """
+                        configFileProvider([configFile(fileId: 'nexus-maven-settings', variable: 'MVN_SETTINGS')]) {
+                            sh "mvn -B -q -s \"\$MVN_SETTINGS\" -f packaging/pom.xml deploy -Drevision=${rev}"
+                        }
+                        echo "Published tn.esprim.apimgitops:apim-customization:${rev}"
                     }
                 }
             }
@@ -258,26 +466,22 @@ pipeline {
                     runCheckedStep('helm', 'Update Helm values') {
                         echo 'Update helm-repo values.yaml'
 
-                        withCredentials([usernamePassword(
-                            credentialsId: env.GITHUB_CREDS,
-                            usernameVariable: 'GIT_USER',
-                            passwordVariable: 'GIT_TOKEN'
-                        )]) {
+                        // gitUsernamePassword: no token in the clone URL, logs or .git/config
+                        withCredentials([gitUsernamePassword(credentialsId: env.GITHUB_CREDS)]) {
                             sh """
-                            git config --global user.name "Jenkins"
-                            git config --global user.email "jenkins@company.com"
-
+                            set -e
                             rm -rf helm-repo-temp
 
-                            git clone https://${GIT_USER}:${GIT_TOKEN}@github.com/${env.REPO_OWNER}/${env.HELM_REPO}.git helm-repo-temp
+                            git clone --branch ${env.HELM_BRANCH} https://github.com/${env.REPO_OWNER}/${env.HELM_REPO}.git helm-repo-temp
                             cd helm-repo-temp
-                            git checkout ${env.HELM_BRANCH}
+                            git config user.name  "Jenkins CI"
+                            git config user.email "jenkins-ci@wso2-project"
 
-                            sed -i 's|tag:.*|tag: ${env.IMAGE_TAG}|' ${env.HELM_PATH}/values.yaml
-                            sed -i 's|tag:.*|tag: ${env.IMAGE_TAG}|' ${env.HELM_PATH}/values-gateway.yml
+                            # Only wso2.deployment.image.tag (6-space indent) is touched, then verified
+                            sed -i -E 's|^(      tag: ).*\$|\\1"${env.IMAGE_TAG}"|' ${env.HELM_PATH}/values.yaml
+                            test "\$(grep -c '^      tag: "${env.IMAGE_TAG}"\$' ${env.HELM_PATH}/values.yaml)" -eq 1
 
                             git add ${env.HELM_PATH}/values.yaml
-                            git add ${env.HELM_PATH}/values-gateway.yml
 
                             if ! git diff --cached --quiet; then
                                 git commit -m "ci: update image tag ${env.IMAGE_TAG} [skip ci]"
@@ -292,6 +496,72 @@ pipeline {
                 }
             }
         }
+        stage('Wait Argo CD Sync') {
+            when {
+                allOf {
+                    not { changeRequest() }
+                    anyOf { branch branchDevelop; branch branchMain }
+                }
+            }
+            steps {
+                script {
+                    runCheckedStep('argocd-sync', 'Argo CD sync + health') {
+                        withCredentials([string(credentialsId: 'argocd-token', variable: 'ARGOCD_AUTH_TOKEN')]) {
+                            sh '''
+                              set -e
+                              A="--server 192.168.58.2:30080 --plaintext --grpc-web"
+                              argocd app get wso2 $A --refresh >/dev/null
+                              # wait until Argo CD has rendered the new tag, then until Synced + Healthy
+                              for i in $(seq 1 60); do
+                                img=$(argocd app manifests wso2 $A --source live 2>/dev/null | grep -m1 'image: docker.io/sab4r/wso2am-custom' || true)
+                                case "$img" in *"$IMAGE_TAG"*) break;; esac
+                                sleep 10
+                              done
+                              argocd app wait wso2 $A --sync --health --timeout 900
+                            '''
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('Post-deploy Smoke Tests') {
+            when {
+                allOf {
+                    not { changeRequest() }
+                    anyOf { branch branchDevelop; branch branchMain }
+                }
+            }
+            steps {
+                script {
+                    runCheckedStep('smoke-k8s', 'Post-deploy smoke tests (health + business call)') {
+                        withCredentials([file(credentialsId: 'kubeconfig-minikube', variable: 'KUBECONFIG'),
+                                         string(credentialsId: 'wso2-admin', variable: 'WSO2_ADMIN_PASSWORD')]) {
+                            sh '''
+                              set -e
+                              SVC=$(kubectl -n apim get svc -o name | grep -m1 'am-service$' || kubectl -n apim get svc -o name | grep -m1 'wso2am')
+                              kubectl -n apim port-forward "$SVC" 19443:9443 >/tmp/pf-$BUILD_TAG.log 2>&1 &
+                              PF=$!
+                              trap 'kill $PF 2>/dev/null || true' EXIT
+                              sleep 5
+                              BASE_URL=https://localhost:19443 sh scripts/smoke-k8s.sh
+                            '''
+                        }
+                    }
+                }
+            }
+            post {
+                failure {
+                    script {
+                        // GitOps rollback: revert the image-tag commit, Argo CD redeploys the previous image
+                        withCredentials([gitUsernamePassword(credentialsId: env.GITHUB_CREDS)]) {
+                            sh "HELM_REPO_URL=https://github.com/${env.REPO_OWNER}/${env.HELM_REPO}.git sh scripts/rollback.sh"
+                        }
+                    }
+                }
+            }
+        }
+
     }
 
     post {
@@ -316,6 +586,14 @@ pipeline {
             """
         }
         always {
+            junit allowEmptyResults: true, testResults: 'reports/junit-*.xml'
+            archiveArtifacts allowEmptyArchive: true, artifacts: 'reports/**, coverage/lcov.info, coverage/cobertura-coverage.xml'
+            publishHTML(target: [allowMissing: true, alwaysLinkToLastBuild: true, keepAll: true,
+                                 reportDir: 'reports/dependency-check', reportFiles: 'dependency-check-report.html',
+                                 reportName: 'Dependency-Check'])
+            publishHTML(target: [allowMissing: true, alwaysLinkToLastBuild: true, keepAll: true,
+                                 reportDir: 'reports/trivy', reportFiles: 'trivy-image.txt',
+                                 reportName: 'Trivy image'])
             script {
                 if (env.GIT_SHA) {
                     sh "docker rm -f wso2-test-${env.GIT_SHA} 2>/dev/null || true"

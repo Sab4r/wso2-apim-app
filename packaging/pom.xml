@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Maven artefact apim-customization (CDC E07): zip of the built UI (dist/ of the portals, extracted from
+  the ui-build stage of the Dockerfile), conf/ and VERSION. Published to Nexus:
+    develop -> maven-snapshots (revision = 0.x.y-SNAPSHOT), main -> maven-releases (revision = 0.x.y).
+  The version is CUSTOM_VERSION from the VERSION file, injected with -Drevision=... by the pipeline.
+  Credentials come from the Jenkins Config File Provider settings (nexus-maven-settings), never from here.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>tn.esprim.apimgitops</groupId>
+  <artifactId>apim-customization</artifactId>
+  <version>${revision}</version>
+  <packaging>pom</packaging>
+  <name>WSO2 APIM customisation bundle</name>
+  <description>Built Publisher/DevPortal UI overrides, deployment configuration and VERSION for WSO2 API Manager 4.7.0</description>
+
+  <properties>
+    <revision>0.0.0-SNAPSHOT</revision>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <!-- directory filled by the pipeline: docker build -\-target ui-build + docker cp -->
+    <ui.dist.dir>${project.basedir}/target/ui-dist</ui.dist.dir>
+    <nexus.url>http://nexus:8081</nexus.url>
+  </properties>
+
+  <distributionManagement>
+    <repository>
+      <id>maven-releases</id>
+      <url>${nexus.url}/repository/maven-releases/</url>
+    </repository>
+    <snapshotRepository>
+      <id>maven-snapshots</id>
+      <url>${nexus.url}/repository/maven-snapshots/</url>
+    </snapshotRepository>
+  </distributionManagement>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <version>3.6.3</version>
+        <executions>
+          <execution>
+            <id>ui-dist-present</id>
+            <goals><goal>enforce</goal></goals>
+            <configuration>
+              <rules>
+                <requireFilesExist>
+                  <files>
+                    <file>${ui.dist.dir}/devportal/dist</file>
+                    <file>${ui.dist.dir}/publisher/dist</file>
+                  </files>
+                  <message>UI dist missing: run the ui-build extraction first (see Jenkinsfile, stage Package)</message>
+                </requireFilesExist>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-assembly-plugin</artifactId>
+        <version>3.8.0</version>
+        <configuration>
+          <descriptors>
+            <descriptor>src/assembly/bundle.xml</descriptor>
+          </descriptors>
+          <appendAssemblyId>false</appendAssemblyId>
+        </configuration>
+        <executions>
+          <execution>
+            <id>bundle</id>
+            <phase>package</phase>
+            <goals><goal>single</goal></goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

@@ -1,0 +1,6 @@
+# Trivy exceptions (CDC E11). One CVE per line, each one MUST be listed in security/EXCEPTIONS.md
+# with justification, approver and expiry date. Expired entries are removed. See security/POLICY.md.
+# 2026-11-29 — CRITICAL in JARs of the upstream wso2/wso2am:4.7.0 distribution (see EXCEPTIONS.md), expire 2027-02-28
+CVE-2026-75595 exp:2027-02-28
+CVE-2026-49875 exp:2027-02-28
+CVE-2026-8763 exp:2027-02-28

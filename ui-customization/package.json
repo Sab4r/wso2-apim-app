@@ -1,0 +1,43 @@
+{
+  "name": "apim-ui-customization-tests",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Unit tests (Jest + React Testing Library) for the WSO2 APIM React overrides. Not shipped: devDependencies only, versions aligned on the WSO2 4.7.0 webapps.",
+  "scripts": {
+    "test": "jest",
+    "test:ci": "jest --ci --coverage --reporters=default --reporters=jest-junit"
+  },
+  "jest-junit": {
+    "outputDirectory": "../reports",
+    "outputName": "junit-unit.xml",
+    "suiteName": "unit (jest)",
+    "classNameTemplate": "{classname}",
+    "titleTemplate": "{title}",
+    "addFileAttribute": "true"
+  },
+  "devDependencies": {
+    "@babel/core": "7.29.16",
+    "@babel/preset-env": "7.29.14",
+    "@babel/preset-react": "7.29.7",
+    "@emotion/react": "11.14.0",
+    "@emotion/styled": "11.14.1",
+    "@mui/material": "5.18.0",
+    "@testing-library/jest-dom": "6.9.1",
+    "@testing-library/react": "16.3.3",
+    "@testing-library/dom": "10.4.2",
+    "babel-jest": "30.5.2",
+    "jest": "30.5.2",
+    "jest-environment-jsdom": "30.5.2",
+    "jest-junit": "16.0.0",
+    "prop-types": "15.8.1",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "react-helmet": "6.1.0",
+    "react-hot-toast": "2.5.2",
+    "react-intl": "6.8.9",
+    "react-router-dom": "5.3.4"
+  },
+  "overrides": {
+    "uuid": "11.1.1"
+  }
+}

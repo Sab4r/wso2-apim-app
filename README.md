@@ -2,10 +2,10 @@
 
 **Custom WSO2 API Manager 4.7.0 Docker image with branded portals, and the CI pipeline that builds, tests, pushes and deploys it.**
 
-> Part of the [apim-gitops](https://github.com/apim-gitops) project
+> Fork [Sab4r](https://github.com/Sab4r) of the [apim-gitops](https://github.com/apim-gitops) project
 > (portfolio and educational). This repo is the **build** step:
-> **wso2-apim-app** → [wso2-apim-helm](https://github.com/apim-gitops/wso2-apim-helm) → ArgoCD.
-> Releases are cut by [ci-app-pipelines](https://github.com/apim-gitops/ci-app-pipelines).
+> **wso2-apim-app** → [wso2-apim-helm](https://github.com/Sab4r/wso2-apim-helm) → ArgoCD.
+> Releases are cut by [ci-app-pipelines](https://github.com/Sab4r/ci-app-pipelines).
 
 ---
 
@@ -28,7 +28,7 @@ with custom UI and branding for the Publisher, DevPortal and Admin portals.
 
 Its Jenkins pipeline resolves the version, builds the image, smoke-tests it,
 pushes it to Docker Hub, and on `develop`/`main` commits the new image tag to
-[`wso2-apim-helm`](https://github.com/apim-gitops/wso2-apim-helm#how-its-updated),
+[`wso2-apim-helm`](https://github.com/Sab4r/wso2-apim-helm#how-its-updated),
 which ArgoCD then deploys.
 
 This repo also **owns the versioning rules** (`VERSION` file, image tags) used
@@ -113,7 +113,7 @@ branch and PR discovered by the Jenkins Multibranch Pipeline job.
 
 > This pipeline handles **build and deploy**. Creating and finalizing
 > `release/*` and `hotfix/*` branches is done by
-> [ci-app-pipelines](https://github.com/apim-gitops/ci-app-pipelines#workflows);
+> [ci-app-pipelines](https://github.com/Sab4r/ci-app-pipelines#workflows);
 > their pushes are what trigger this pipeline on `release/*`, `hotfix/*` and `main`.
 
 ### Stages
@@ -135,9 +135,9 @@ flowchart LR
 | **Compute RC tag** | `release/*` | Finds existing RC tags, increments the RC number, creates an annotated git tag `X.Y.Z-RCn` |
 | **Build** | All branches/PRs | `docker build --no-cache` with OCI labels (git SHA, branch, version) |
 | **Inspect Image** | All branches/PRs | `docker image inspect` for verification |
-| **Smoke Test** | All branches/PRs | Starts the container on port 19443, waits 20 s, dumps logs, stops and removes it |
+| **Smoke Test** | All branches/PRs | **Not implemented yet** (planned in phase 1: start the container, wait for readiness, check `/services/Version`) |
 | **Push** | `develop`, `main`, `release/*`, `hotfix/*` | Pushes to Docker Hub (`sab4r/wso2am-custom`); on `main` also pushes `latest` |
-| **Update Helm** | `develop`, `main` | Clones `wso2-apim-helm`, updates the image tag in `values.yaml` and `values-gateway.yml`, commits `chore: update image to <tag> [skip ci]`, pushes. Details: [How it's updated](https://github.com/apim-gitops/wso2-apim-helm#how-its-updated) |
+| **Update Helm** | `develop`, `main` | Clones `wso2-apim-helm`, updates `wso2.deployment.image.tag` in `values.yaml` (verified), commits `ci: update image tag <tag> [skip ci]`, pushes. Details: [How it's updated](https://github.com/Sab4r/wso2-apim-helm#how-its-updated) |
 
 ### GitHub Checks
 
@@ -186,7 +186,7 @@ across the project.
 | `-SNAPSHOT` | only on `develop` | Marks in-development code |
 
 `VERSION` is never edited by hand on `release/*`, `hotfix/*` or `main`: it is
-written by the [ci-app-pipelines](https://github.com/apim-gitops/ci-app-pipelines#pipelines)
+written by the [ci-app-pipelines](https://github.com/Sab4r/ci-app-pipelines#pipelines)
 release jobs. In Docker tags, `+` becomes `_` (`+` is not a valid tag character).
 
 ---
@@ -200,7 +200,7 @@ release jobs. In Docker tags, `+` becomes `_` (`+` is not a valid tag character)
 | `develop` | `4.7.0+0.5.0-SNAPSHOT` | `4.7.0_0.5.0-SNAPSHOT-abc1234` | Staging |
 | `release/0.4.0` | `4.7.0+0.4.0` | `4.7.0_0.4.0-RC2` (RC number from git tags) | Staging |
 | `hotfix/0.3.1` | `4.7.0+0.3.1` | `4.7.0_0.3.1-abc1234` | Staging |
-| PRs (`feature/*`, `fix/*`) | inherited from base | `pr-42-abc1234` | None (build + test only) |
+| PRs (`feature/*`, `fix/*`) | inherited from base | `4.7.0_0.5.0-pr42-abc1234` | None (build + test only) |
 
 ### Guardrails
 
@@ -211,4 +211,4 @@ Enforced in the **Init** stage; the build fails if violated:
 - `release/*` and `hotfix/*`: `CUSTOM_VERSION` must match the branch name
   (e.g. `release/0.4.0` → `4.7.0+0.4.0`)
 - `disableConcurrentBuilds()` prevents parallel runs on the same branch
-- PRs (`CHANGE_ID` set) get a unique `pr-<ID>-<SHA>` tag and skip push and Helm update
+- PRs (`CHANGE_ID` set) get a unique `<WSO2>_<CUSTOM>-pr<ID>-<SHA>` tag and skip push and Helm update

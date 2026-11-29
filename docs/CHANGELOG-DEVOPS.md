@@ -10,10 +10,12 @@ Format : une section par phase, une entrée par correction (dépôt · fichier �
 ### Préalable Git
 - Création de la branche `develop` depuis `main` dans les 4 dépôts `Sab4r/*` (absente des forks) :
   le modèle Gitflow et le pipeline (`branchDevelop`) en dépendent.
-- ⚠️ **Constat non corrigé (attente de PR)** : `main` de `wso2-apim-app` contient
-  `VERSION = 4.7.0+0.5.0-SNAPSHOT` (apporté par la PR upstream #27 develop→main). Le garde-fou
-  `Init` fait donc **échouer tout build de `main`**. Correction proposée : PR `fix/main-version` → `main`
-  remettant `4.7.0+0.4.0` (dernier tag final `0.4.0`), `develop` restant à `4.7.0+0.5.0-SNAPSHOT`.
+- **VERSION (corrigé en C0)** : `main` contenait `4.7.0+0.5.0-SNAPSHOT` (PR upstream #27 develop→main), ce qui
+  faisait échouer le garde-fou `Init` sur tout build de `main`. PR `fix/main-version` → `main` = `4.7.0+0.5.0`
+  (0.5.0 est la version effectivement livrée par #27) ; PR `fix/develop-version` → `develop` = `4.7.0+0.6.0-SNAPSHOT`.
+- **Incohérence de nommage des tags (documentée, non modifiée)** : les tags existants s'appellent `0.3.0` et `0.4.0`
+  (sans `v`), alors que CLAUDE.md (phase 5) prévoit `v<version>`. Aucun tag n'est renommé, car ils sont référencés par des builds
+  et des images publiées. La convention retenue est celle de `Jenkinsfile.production` (`tagName` = nom de la branche release sans préfixe, donc **sans `v`** : `0.5.0`). Le « tag final `v<version>` » de la phase 5 sera donc posé sous la forme `0.x.y`.
 
 ### Points §0.3 du plan
 

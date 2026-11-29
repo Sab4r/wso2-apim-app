@@ -80,6 +80,23 @@ The `Dockerfile` uses a **three-stage** build:
 
 ---
 
+## Run locally with MySQL (docker compose)
+
+`docker-compose.yml` starts **WSO2 API Manager (the image under test) + MySQL 8.0.46** with the official WSO2
+schemas (`apim_db`, `shared_db`) and the MySQL `conf/deployment.toml` (passwords read from the environment):
+
+```bash
+cp .env.example .env                 # set IMAGE_TAG and the three passwords (never commit .env)
+set -a; . ./.env; set +a
+sh scripts/compose-up.sh             # = docker compose up -d mysql + apim (deployment.toml copied in)
+sh scripts/wait-for-apim.sh https://localhost:${APIM_HTTPS_PORT:-9443} 600
+# Publisher: https://localhost:9443/publisher   DevPortal: https://localhost:9443/devportal
+docker compose --profile it run --rm tests     # optional: the 4 integration scenarios (pytest)
+docker compose --profile it down -v            # stop and remove the data volume
+```
+
+The same stack runs in the Jenkins stage **Integration Tests** (throw-away passwords generated per build).
+
 ## UI Customizations
 
 This build follows documentation from WSO2 [Advanced UI customization](https://apim.docs.wso2.com/en/4.7.0/reference/customize-product/customizations/advanced-ui-customization/). The system consists of overriding React components, baking it inside the app. Our Doker build automates adding ovverides to the application. To add your own UI Customization, follow the WSO2 documentation and override React components in `ui-customization` folder

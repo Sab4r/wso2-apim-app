@@ -177,3 +177,25 @@ livrables (PREUVES, runbook, plan du rapport, script de démo, PDF).
 
 **Risques** : premier passage Sonar (Quality Gate) et Trivy (CVE amont de l'image WSO2) — exceptions documentées si
 besoin ; mémoire du cluster avec la supervision (WSO2 3 Gi + MySQL 1 Gi + Prometheus 1 Gi sur 8 Go).
+
+---
+
+## 2026-11-29 14:20 — Point de 2 h
+
+**Fait** : phase 2 fusionnée (PR #7) ; démonstrations de blocage réelles (PR-7 #1 Dependency-Check, PR-7 #2 Trivy) ;
+Sonar avant/après ; **develop #6 vert de bout en bout** (Nexus 0.6.0-SNAPSHOT, push, Update Helm, Wait Argo CD Sync,
+Post-deploy Smoke Tests) ; supervision installée et alerte `WSO2APIMDown` testée (Firing → résolue) ; rollback GitOps ;
+release Gitflow 0.6.0 (`release/0.6.0` → `main`, tag `0.6.0`) ; livrables (plan du rapport, script de démo, runbook).
+
+**Incidents**
+| Build / job | Cause | Correction |
+|---|---|---|
+| develop #5 | Argo CD : le compte `jenkins` n'avait pas `projects, get` (PermissionDenied à « Wait Argo CD Sync ») | rôle `ci` complété (`02-argocd.sh`) → develop #6 vert |
+| gitflow/release #1 (avant correction) | `Jenkinsfile.release` : bloc `parameters` en double (erreur de compilation, pré-existant) | doublon supprimé (`ci-app-pipelines#3`, `#4`) |
+| gitflow/production #2 | conflit `VERSION` main (0.5.0) / release (0.6.0) | `main` fusionnée dans `release/0.6.0` en gardant 0.6.0 |
+| gitflow/production #3 | conflit `VERSION` au retour dans develop (déjà en 0.7.0-SNAPSHOT) — main, tag et push OK | PR `chore/merge-release-0.6.0` (develop garde sa version) |
+| main #2 | analyses Sonar concurrentes develop/main sur le même projet Community (« date antérieure ») | relance (main #3) + verrou `sonar` autour de SonarQube/Quality Gate |
+| Docker Desktop | `docker pause`/`unpause` casse les redirections de port de Sonar/Nexus vers l'hôte | `docker restart` avant d'ouvrir les interfaces (runbook §9) |
+
+**Reste** : release Nexus 0.6.0 (main #3), captures 08 et 10, PDF des preuves.
+**Risques** : durée du build main (un seul gros process à la fois).

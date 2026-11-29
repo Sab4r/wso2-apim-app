@@ -229,24 +229,31 @@ pipeline {
             }
         }
 
-        stage('SonarQube') {
-            steps {
-                script {
-                    runCheckedStep('sonarqube', 'SonarQube analysis') {
-                        withSonarQubeEnv('sonarqube') {
-                            sh "sonar-scanner -Dsonar.projectVersion=${env.CUSTOM_VERSION} -Dsonar.scm.revision=${env.GIT_COMMIT}"
+        // SonarQube Community keeps one analysis history per project: concurrent analyses (develop + main)
+        // are rejected ("date older than last analysis", main #2). Analysis + Quality Gate run under lock "sonar".
+        stage('Quality (SonarQube)') {
+            options { lock(resource: 'sonar') }
+            stages {
+                stage('SonarQube') {
+                    steps {
+                        script {
+                            runCheckedStep('sonarqube', 'SonarQube analysis') {
+                                withSonarQubeEnv('sonarqube') {
+                                    sh "sonar-scanner -Dsonar.projectVersion=${env.CUSTOM_VERSION} -Dsonar.scm.revision=${env.GIT_COMMIT}"
+                                }
+                            }
                         }
                     }
                 }
-            }
-        }
 
-        stage('Quality Gate') {
-            steps {
-                script {
-                    runCheckedStep('quality-gate', 'SonarQube Quality Gate') {
-                        timeout(time: 5, unit: 'MINUTES') {
-                            waitForQualityGate abortPipeline: true
+                stage('Quality Gate') {
+                    steps {
+                        script {
+                            runCheckedStep('quality-gate', 'SonarQube Quality Gate') {
+                                timeout(time: 5, unit: 'MINUTES') {
+                                    waitForQualityGate abortPipeline: true
+                                }
+                            }
                         }
                     }
                 }
@@ -337,9 +344,11 @@ pipeline {
                                 sh '''
                                   set -e
                                   mkdir -p reports
+                                  set +x   # never trace the throw-away passwords into the build log
                                   export WSO2_ADMIN_PASSWORD="$(openssl rand -hex 16)"
                                   export MYSQL_ROOT_PASSWORD="$(openssl rand -hex 16)"
                                   export MYSQL_APIM_PASSWORD="$(openssl rand -hex 16)"
+                                  set -x
                                   export APIM_HTTPS_PORT=0 APIM_GW_PORT=0
                                   sh scripts/compose-up.sh
                                   docker compose --profile it build tests

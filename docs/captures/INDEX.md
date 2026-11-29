@@ -25,3 +25,20 @@ rendues en image (voir `docs/A-FAIRE-PAR-SABER.md`).
 | 17a | [17a-rollback-gitops.png](17a-rollback-gitops.png) | 2026-11-29 12:22 | E09 (rollback) | tag `bad0000` (877daf9) -> `scripts/rollback.sh` -> revert `74566bc` [skip ci] | 6. Déploiement |
 | 17b | [17b-rollback-after.png](17b-rollback-after.png) | 2026-11-29 12:24 | E09 (rollback) | historique Argo CD #5 `bad0000` -> #6 `6f10ed244`, pod Running, Gateway 200 | 6. Déploiement |
 | 16a | [16a-c1-end-to-end.png](16a-c1-end-to-end.png) | 2026-11-29 10:12 | E09, bonus GitOps | `wso2-apim-app/develop #2`, commit `ced3b26ed` → helm `ce1b555` | 6. Déploiement |
+| 07 | [07-sonar-before.png](07-sonar-before.png) | 2026-11-29 12:55 | E06 (avant) | analyse PR-7 #1 : 1 bug, 3 vulnérabilités, sécurité D, fiabilité C | 6. Qualité |
+| 08 | [08-sonar-after.png](08-sonar-after.png) | voir fichier | E06 (après) | analyse après corrections | 6. Qualité |
+| 10 | [10-nexus-snapshot-release.png](10-nexus-snapshot-release.png) | voir fichier | E07 | `apim-customization` 0.6.0-SNAPSHOT (develop #5) et 0.6.0 (main) | 6. Artéfacts |
+| 11 | [11-dockerhub-tags.png](11-dockerhub-tags.png) | 2026-11-29 14:11 | E08 | tags `sab4r/wso2am-custom` (dépôt privé, API Docker Hub) | 6. Artéfacts |
+| 12a | [12a-dependency-check-blocked.png](12a-dependency-check-blocked.png) | 2026-11-29 13:24 | E11 | **PR-7 #1** bloqué : 3 dépendances vulnérables (uuid CVSS 7,5) | 6. Sécurité |
+| 13a | [13a-trivy-report.png](13a-trivy-report.png) | 2026-11-29 13:24 | E08, E11 | **PR-7 #2** rapport Trivy (3 CRITICAL amont WSO2) | 6. Sécurité |
+| 14 | [14-argocd-app-tree.png](14-argocd-app-tree.png) | 2026-11-29 13:23 | E09, bonus | application `wso2` Synced/Healthy, arbre (MySQL, WSO2) | 7. Déploiement |
+| 14b | [14b-argocd-applications.png](14b-argocd-applications.png) | 2026-11-29 13:23 | E09, E10 | applications Argo CD (wso2, supervision) | 7. Déploiement |
+| 18a | [18a-wso2-devportal-branding.png](18a-wso2-devportal-branding.png) | 2026-11-29 14:16 | E08 | DevPortal via la Gateway, footer de marque | 7. Déploiement |
+| 18b | [18b-wso2-publisher-login.png](18b-wso2-publisher-login.png) | 2026-11-29 13:24 | E08 | Publisher via la Gateway | 7. Déploiement |
+| 19 | [19-grafana-dashboard.png](19-grafana-dashboard.png) | 2026-11-29 13:11 | E10 | dashboard WSO2 APIM (UP, MySQL UP, latence) | 7. Observabilité |
+| 20a | [20a-prometheus-alert-firing.png](20a-prometheus-alert-firing.png) | 2026-11-29 13:18 | E10 | `WSO2APIMDown` FIRING (scale 0) | 7. Observabilité |
+| 20b | [20b-alertmanager-firing.png](20b-alertmanager-firing.png) | 2026-11-29 13:18 | E10 | Alertmanager : alerte active | 7. Observabilité |
+| 20c | [20c-grafana-wso2-down.png](20c-grafana-wso2-down.png) | 2026-11-29 13:18 | E10 | dashboard : WSO2 DOWN | 7. Observabilité |
+| 20d | [20d-prometheus-alert-resolved.png](20d-prometheus-alert-resolved.png) | 2026-11-29 13:20 | E10 | alerte résolue | 7. Observabilité |
+| 20e | [20e-grafana-wso2-recovered.png](20e-grafana-wso2-recovered.png) | 2026-11-29 13:20 | E10 | dashboard rétabli (CPU/mémoire, coupure 13:15-13:20) | 7. Observabilité |
+| 21 | [21-gitleaks-no-leaks.png](21-gitleaks-no-leaks.png) | 2026-11-29 14:16 | E11 | gitleaks, historique complet des 4 dépôts : aucune fuite | 6. Sécurité |

@@ -40,7 +40,7 @@ import ClickAwayListener from '@mui/material/ClickAwayListener';
 import { Toaster } from 'react-hot-toast';
 import Drawer from '@mui/material/Drawer';
 import HeaderSearch from 'AppComponents/Base/Header/Search/HeaderSearch';
-import Settings, { useSettingsContext } from 'AppComponents/Shared/SettingsContext';
+import Settings from 'AppComponents/Shared/SettingsContext';
 import { app } from 'Settings';
 import HTMLRender from 'AppComponents/Shared/HTMLRender';
 import Box from '@mui/material/Box';
@@ -392,9 +392,12 @@ class LayoutLegacy extends React.Component {
         }
     };
 
+    // Class component: read the Settings context through this.context (contextType below).
+    // Calling the useSettingsContext() hook here broke the Rules of Hooks and crashed the
+    // user menu when the settings were not loaded yet (see tests/devportal/Base.test.jsx).
     getPasswordChangeEnabled = () => {
-        const { settings: { IsPasswordChangeEnabled } } = useSettingsContext();
-        return IsPasswordChangeEnabled;
+        const { settings } = this.context || {};
+        return Boolean(settings && settings.IsPasswordChangeEnabled);
     };
 
     /**

@@ -5,3 +5,14 @@ README*
 ui-customization/admin/source/node_modules/
 ui-customization/devportal/source/node_modules/
 ui-customization/admin/site/public/dist/*.map
+
+# Tests et rapports : jamais dans le contexte de build Docker
+**/node_modules
+coverage
+reports
+tests
+ui-customization/tests
+ui-customization/package*.json
+ui-customization/jest.config.js
+ui-customization/babel.config.js
+it

@@ -15,6 +15,7 @@
 7. [Sauvegarde / restauration MySQL](#7-sauvegarde--restauration-mysql)
 8. [Rollback](#8-rollback)
 9. [Limites connues](#9-limites-connues)
+10. [Sécurité : choix assumés](#10-sécurité--choix-assumés)
 
 ---
 
@@ -23,7 +24,32 @@ _À compléter (phase 5)._ Base : Windows + Docker Desktop, Minikube (`--driver=
 kubectl, Helm 4.x, Argo CD CLI, Jenkins en conteneur (deployment-docs §10), image de base `wso2/wso2am:4.7.0`.
 
 ## 2. Ordre de démarrage
-_À compléter (phase 5)._ Minikube → Envoy Gateway → Argo CD → **Secrets K8s (§3)** → outils (SonarQube, Nexus) → Jenkins.
+Tout est scripté et idempotent dans `deployment-docs/scripts/` (bash ; les secrets sont lus dans
+`~/.apim-secrets/secrets.env`, jamais affichés ; sauvegarde automatique `secrets.env.bak`) :
+
+| Ordre | Script | Effet |
+|---|---|---|
+| 1 | `00-minikube.sh` | profil Minikube `apim` (8 Go, 4 CPU, metrics-server) |
+| 2 | `01-envoy-gateway.sh` | Envoy Gateway v1.7.0, CA locale + certificat `*.wso2.com`, Gateway `wso2-apim-gateway` |
+| 3 | `02-argocd.sh` | Argo CD (Helm), mot de passe admin, compte CI `jenkins` (apiKey), NodePort 30080 |
+| 4 | `03-secrets.sh` | namespace `apim`, `apim-secret`, `dockerhub-pull-secret` |
+| 5 | `05-k8s-access.sh` | ServiceAccount `jenkins-deployer` (lecture seule sur `apim`), kubeconfig + token Argo CD pour Jenkins |
+| 6 | `04-tools.sh` | Jenkins (JCasC), docker-socket-proxy, SonarQube + Postgres, Nexus, relais smee |
+| 7 | `07-sonar-nexus.sh` | configuration Sonar et Nexus par API (mots de passe, token, webhook, dépôts, utilisateur CI) |
+| 8 | `kubectl apply -f manifests/argocd-application.yaml` | AppProject + Application `wso2` (autosync, selfHeal, prune) |
+
+Accès navigateur : `minikube tunnel -p apim` dans un terminal **administrateur** laissé ouvert, fichier hosts
+`127.0.0.1 am.wso2.com gw.wso2.com argocd.wso2.com grafana.wso2.com`, CA `apim-gitops-local-ca` importée dans
+« Autorités de certification racines de confiance » (les domaines `*.wso2.com` sont HSTS : un certificat
+auto-signé simple est refusé par Chrome).
+
+| Service | URL locale |
+|---|---|
+| Jenkins | http://localhost:9000 |
+| SonarQube | http://localhost:9002 |
+| Nexus | http://localhost:8082 (8081 est occupé par un service Windows local) |
+| Argo CD | https://argocd.wso2.com |
+| WSO2 Publisher / DevPortal | https://am.wso2.com/publisher, https://am.wso2.com/devportal |
 
 ## 3. Secrets Kubernetes
 
@@ -72,13 +98,27 @@ Rotation du mot de passe admin : mettre à jour la clé (`kubectl patch …`), p
 ⚠️ Ne pas changer `encryptionKey` une fois des données chiffrées persistées (MySQL, phase 3) : elles deviendraient illisibles.
 
 ### 3.2 `dockerhub-pull-secret` (namespace `apim`)
-Voir deployment-docs §9.1 (seulement si l'image `sab4r/wso2am-custom` est privée).
+**Obligatoire** : l'image `sab4r/wso2am-custom` est privée et le chart référence ce Secret
+(`imagePullSecrets.name`). Créé par `deployment-docs/scripts/03-secrets.sh` à partir de `DOCKERHUB_USER` /
+`DOCKERHUB_TOKEN`. Le token doit avoir la portée **Read & Write** (lecture du dépôt privé + push par Jenkins) ;
+un token « Public Repo Read-only » donne `ImagePullBackOff` (`insufficient scopes`).
 
 ## 4. Credentials Jenkins
-Noms seulement (valeurs dans Jenkins → *Manage Jenkins → Credentials*) :
-`github-credentials`, `github-app-jenkins`, `dockerhub-credentials` (existants) ;
-`sonar-token`, `nexus-creds`, `nvd-api-key`, `argocd-token` ou `kubeconfig-minikube` (phases 2–3) ;
-fichier Maven `nexus-maven-settings` (Config File Provider, phase 2).
+Déclarés **as code** dans `deployment-docs/tools/jenkins/casc/jenkins.yaml` (aucune valeur : placeholders
+résolus depuis des fichiers montés en lecture seule dans `/run/secrets`). Rechargement après rotation :
+`04-tools.sh` (ou *Manage Jenkins → Configuration as Code → Reload*).
+
+| Id | Type | Contenu |
+|---|---|---|
+| `github-app-jenkins`, `github-credentials` | GitHub App | App `apim-gitops-jenkins-sab4r` (clé PKCS#8) : checkout, GitHub Checks, push du tag Helm |
+| `dockerhub-credentials` | user/password | compte `sab4r`, token Read & Write |
+| `sonar-token` | secret text | token d'analyse global (Sonar) |
+| `sonar-webhook-secret` | secret text | secret HMAC du webhook Sonar → Jenkins |
+| `nexus-creds` | user/password | utilisateur Nexus `ci-deployer` (rôle limité à maven-releases/snapshots + helm-hosted) |
+| `nvd-api-key` | secret text | clé NVD (facultative) |
+| `kubeconfig-minikube` | fichier | ServiceAccount `jenkins-deployer`, lecture seule sur `apim` |
+| `argocd-token` | secret text | compte Argo CD `jenkins` (get/sync des applications) |
+| `nexus-maven-settings` | Config File Provider | `settings.xml` ; serveurs mappés sur `nexus-creds` |
 
 <a id="protection-des-branches"></a>
 ## 5. Protection des branches — 🛑 action manuelle (proposition, non appliquée)
@@ -94,6 +134,11 @@ _À compléter (phases 3–5)_ : Argo CD OutOfSync, pod en CrashLoopBackOff / Cr
 |---|---|---|
 | Pod WSO2 en `CreateContainerConfigError` | Secret `apim-secret` absent ou clé manquante | `kubectl describe pod -n apim <pod>` → créer le Secret (§3.1) |
 | Build `main` échoue à l'étape Init (`main must carry a final VERSION`) | `VERSION` de `main` contient `-SNAPSHOT` | PR de correction de `VERSION` vers `main` |
+| Pod WSO2 en `ImagePullBackOff` (`pull access denied`) | `dockerhub-pull-secret` absent ou token sans portée lecture sur le dépôt privé | Token Read & Write dans `secrets.env`, puis `03-secrets.sh` et `kubectl delete pod -n apim -l deployment` |
+| Étape Jenkins `Inspect Image` : `No such image` | buildx (driver docker-container) garde l'image dans son cache | `docker build --load` (corrigé dans le Jenkinsfile) |
+| Nexus répond 429 à l'API | verrouillage après des connexions en échec | Ne pas réessayer avec un mauvais mot de passe ; `docker restart apim-tools-nexus-1` lève le verrou (en mémoire) |
+| Jenkins ne démarre pas (503), log `ConfigurationAsCode.init` | attribut JCasC inconnu après une mise à jour de plugin | `docker logs jenkins-master`, corriger `casc/jenkins.yaml` (monté en volume) puis redémarrer |
+| Webhook GitHub sans effet | relais smee arrêté | `docker logs apim-tools-smee-1` ; livraisons : `gh api repos/Sab4r/<repo>/hooks/<id>/deliveries` |
 
 ## 7. Sauvegarde / restauration MySQL
 _À compléter (phase 3)_ : `kubectl exec … mysqldump`.
@@ -102,5 +147,15 @@ _À compléter (phase 3)_ : `kubectl exec … mysqldump`.
 _À compléter (phase 3)_ : `scripts/rollback.sh` (revert du commit de tag dans `wso2-apim-helm`) et `argocd app rollback`.
 
 ## 9. Limites connues
-- Mode HA (`highAvailability: true`) non fonctionnel (template `instance-2` cassé, pré-existant) — cf. `CHANGELOG-DEVOPS.md`.
+- Mode HA (`highAvailability: true`) : le template `instance-2` (ligne `[super_admin]` corrompue) est corrigé et
+  couvert par helm-unittest ; le mode reste non testé en cluster (ressources Minikube insuffisantes pour 2 instances).
 - CVE amont de l'image de base `wso2/wso2am:4.7.0` (politique : phase 2, `security/POLICY.md`).
+
+## 10. Sécurité : choix assumés
+Choix validés par le propriétaire du projet le 2026-11-29. Ils ne concernent que l'environnement local
+de démonstration (aucun service n'est exposé hors du poste).
+
+| Choix | Pourquoi | Risque et compensation |
+|---|---|---|
+| **EULA Nexus Repository Community Edition acceptée** par l'API (`POST /service/rest/v1/system/eula`, script `07-sonar-nexus.sh`) | Depuis Nexus 3.77, l'édition Community refuse l'usage de l'API tant que l'EULA n'est pas acceptée ; l'automatisation complète (CDC E07) l'exige. | Engagement juridique du propriétaire du projet (usage non commercial, limites de l'édition Community). Acceptation tracée dans le script et ici. |
+| **Validation des URL de webhook désactivée dans SonarQube** (`sonar.validateWebhooks=false`) | SonarQube ≥ 26 refuse les webhooks vers des adresses privées (protection SSRF). Jenkins n'est joignable que sur le réseau Docker interne `jenkins` (`http://jenkins:8080/sonarqube-webhook/`), ce qui est indispensable au Quality Gate bloquant (`waitForQualityGate`, E06). | Sonar pourrait appeler d'autres adresses internes si un administrateur Sonar malveillant créait un webhook. Compensations : Sonar exposé seulement sur `localhost:9002`, compte admin à mot de passe fort hors dépôt, `sonar.forceAuthentication=true`, webhook signé par un secret HMAC (`sonar-webhook-secret`). À réactiver sur toute instance partagée ou exposée. |

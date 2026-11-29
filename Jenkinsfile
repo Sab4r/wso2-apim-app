@@ -260,11 +260,11 @@ pipeline {
                         withCredentials([string(credentialsId: 'nvd-api-key', variable: 'NVD_KEY')]) {
                             sh '''
                               mkdir -p reports/dependency-check
-                              KEY_OPT=""
-                              [ -n "$NVD_KEY" ] && [ "$NVD_KEY" != "none" ] && KEY_OPT="--nvdApiKey $NVD_KEY"
+                              # NVD data from the shared cache (dc-data volume), refreshed out of band with the NVD key
+                              # (heavy.sh run nvd-update): the build never waits on the NVD API.
                               dependency-check --project wso2-apim-app \
                                 --scan ui-customization/package-lock.json --scan packaging/pom.xml \
-                                --data /var/cache/dependency-check --nvdValidForHours 24 $KEY_OPT \
+                                --data /var/cache/dependency-check --noupdate \
                                 --disableOssIndex --suppression security/dependency-check-suppressions.xml \
                                 --format HTML --format XML --format JSON --out reports/dependency-check \
                                 --failOnCVSS 7

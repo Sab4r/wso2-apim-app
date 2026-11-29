@@ -153,3 +153,27 @@ d'outils (~3 Go), le moteur Docker Desktop ne répond plus (HTTP 500 sur toutes 
 | #1 | 2026-11-29 07:34 | ❌ échec à `Inspect Image` (`No such image`) | Dans le conteneur Jenkins, buildx utilise le driver `docker-container` : sans `--load`, l'image reste dans le cache de build et n'arrive pas dans le démon | `docker build --load` (PR `wso2-apim-app#4`, fusionnée) |
 | #2 | 2026-11-29 08:33 | ✅ vert de bout en bout (déclenché par webhook « Push event to branch develop ») | — | **Preuve C1.10** : push `sab4r/wso2am-custom:4.7.0_0.6.0-SNAPSHOT-ced3b26ed` → commit GitOps `ce1b555` → Argo CD Synced/Healthy → pod `Running` (capture 16a) |
 | #3 | 2026-11-29 09:02 | ❌ tué à l'étape `Build` après 51 min | Relancé par un rechargement JCasC (doublon de #2) ; build en parallèle d'un build local → saturation mémoire de la VM Docker Desktop (15,5 Go), moteur figé (HTTP 500) | Docker Desktop redémarré, `.wslconfig` porté à 22 Go / 8 CPU par le propriétaire ; **verrou `heavy`** (Lockable Resources dans le pipeline + `deployment-docs/scripts/heavy.sh` en local) : un seul gros process à la fois, SonarQube et Nexus en pause pendant les builds d'image et les tests d'intégration ; IP de Jenkins fixée sur le réseau Minikube (192.168.58.100) après un conflit d'adresse au redémarrage. Aucun build relancé à la main (le #2 suffit comme preuve). |
+
+---
+
+## 2026-11-29 12:25 — Point de 2 h (mode « livrable minimal mais réel »)
+
+**Fait**
+- Phase 1 ✅ : PR `wso2-apim-app#5` fusionnée ; build **PR-5 #2** vert (Unit 14/14, Build, Integration 4/4 sur WSO2 + MySQL,
+  Smoke Test) ; build **develop #4** vert de bout en bout (push `4.7.0_0.6.0-SNAPSHOT-6f10ed244`, commit GitOps `446867d`).
+- Démo du test rouge ✅ : PR `wso2-apim-app#6`, build **PR-6 #1** en échec à Unit Tests, étapes aval sautées, check
+  `unit-tests` en FAILURE (captures 04b-d) ; PR fermée sans fusion.
+- Phase 3 ✅ : MySQL 8.0.46 dans le chart (StatefulSet + PVC 2 Gi + Service + init WSO2), WSO2 branché dessus
+  (`wso2-apim-helm#7`, `#8`), smoke tests post-déploiement (santé + DCR/token/Publisher), persistance prouvée après
+  suppression du pod MySQL (capture 15a), rollback GitOps démontré : tag cassé → `scripts/rollback.sh` → revert
+  `[skip ci]` → Argo CD revient à `6f10ed244` (captures 17a-b). Étapes `Wait Argo CD Sync` / `Post-deploy Smoke Tests`
+  / rollback automatique ajoutées au Jenkinsfile (branche phase 2).
+- Option A permanente : verrou `heavy` (Lockable Resources) + `heavy.sh`, Sonar/Nexus en pause pendant les builds.
+- Supervision : Applications Argo CD créées (kube-prometheus-stack, blackbox, règles, dashboard).
+- Clé NVD injectée (JCasC `nvd-api-key`) ; mise à jour NVD unique en cours (cache `dc-data`), pipeline en `--noupdate`.
+
+**Reste** : PR phase 2 (Sonar avant/après + Quality Gate, Dependency-Check, Trivy, Nexus), test d'alerte WSO2Down,
+livrables (PREUVES, runbook, plan du rapport, script de démo, PDF).
+
+**Risques** : premier passage Sonar (Quality Gate) et Trivy (CVE amont de l'image WSO2) — exceptions documentées si
+besoin ; mémoire du cluster avec la supervision (WSO2 3 Gi + MySQL 1 Gi + Prometheus 1 Gi sur 8 Go).

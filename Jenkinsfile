@@ -285,7 +285,8 @@ pipeline {
         // One heavy process at a time on the shared Docker host (image build + integration stack):
         // global lock "heavy" (Lockable Resources) + SonarQube/Nexus paused, always resumed afterwards.
         stage('Image + integration (heavy)') {
-            options { lock(resource: 'heavy') }
+            // Also holds "sonar": SonarQube is paused here, so no analysis of another job may run meanwhile (PR-8 #1 timed out)
+            options { lock(resource: 'heavy', extra: [[resource: 'sonar']]) }
             stages {
                 stage('Pause tools') {
                     steps { sh 'docker pause apim-tools-sonarqube-1 apim-tools-sonar-db-1 apim-tools-nexus-1 >/dev/null 2>&1 || true' }

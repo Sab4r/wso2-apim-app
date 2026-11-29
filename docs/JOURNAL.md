@@ -199,3 +199,20 @@ release Gitflow 0.6.0 (`release/0.6.0` → `main`, tag `0.6.0`) ; livrables (pla
 
 **Reste** : release Nexus 0.6.0 (main #3), captures 08 et 10, PDF des preuves.
 **Risques** : durée du build main (un seul gros process à la fois).
+
+---
+
+## 2026-11-29 15:00 — Livrables de soutenance
+
+**Fait**
+- Release 0.6.0 : `gitflow/release` puis `gitflow/production` (corrections : bloc `parameters` en double, conflits
+  `VERSION`) → tag `0.6.0` (commit `4840f02be`) ; **main #3 vert** : Nexus `apim-customization:0.6.0` (maven-releases),
+  image `4.7.0_0.6.0` + `latest`, GitOps `eebc257`, Argo CD Synced, smoke post-déploiement 2/2.
+- develop #6 vert de bout en bout après correction du rôle Argo CD CI (develop #5).
+- Livrables : `docs/rapport/rapport.pdf` (24 p., sommaire, liste des figures, numéros de page) + `.docx` ;
+  `docs/rapport/annexes/fiche-repartition.pdf` (+ déclarations d'originalité et IA) ; `docs/rapports/` (exports
+  horodatés : JUnit, couverture, Sonar, Dependency-Check, Trivy, gitleaks, console main #3, dashboard Grafana) ;
+  `docs/soutenance/soutenance.pdf` (15 diapositives) + `.pptx` avec notes ; `demo-script.md` ; `demo-secours.mp4`
+  (3 min 15, 720p, sous-titres) ; `questions-reponses.md` ; `docs/captures/preuves.pdf` (39 captures).
+- Contrôles : aucune mention interdite ni secret dans les PDF, la vidéo (images clés vérifiées) et les exports (gitleaks).
+- Pipeline : verrou `sonar` ; mots de passe des tests d'intégration retirés des traces (`set +x`).

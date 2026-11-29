@@ -205,6 +205,7 @@ pipeline {
                         echo "Build ${env.IMAGE_NAME}:${env.IMAGE_TAG}"
                         sh """
                         docker build \\
+                          --load \\
                           --no-cache \\
                           --label git-sha=${env.GIT_SHA} \\
                           --label branch=${env.BRANCH_NAME} \\

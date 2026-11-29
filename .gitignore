@@ -156,3 +156,6 @@ MODE-AUTONOME.md
 .claude/
 docs/captures/.last-run.json
 .env
+
+# Documentation de soutenance : conservée en local, non versionnée
+docs/
